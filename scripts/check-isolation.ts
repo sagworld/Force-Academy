@@ -60,14 +60,52 @@ const forbiddenBindings = new Set([
   "services",
   "durable_objects",
   "ratelimits",
+  "analytics_engine_datasets",
+  "dispatch_namespaces",
+  "vectorize",
+  "hyperdrive",
+  "workflows",
+  "browser",
+  "ai",
+  "pipelines",
+  "secrets_store_secrets",
+  "send_email",
+  "mtls_certificates",
+  "logfwdr",
+  "images",
+  "unsafe",
+]);
+const allowedBindingPaths = new Set([
+  "env.staging.d1_databases.0.binding",
+  "env.staging.r2_buckets.0.binding",
+  "env.staging.assets.binding",
+  "env.production.d1_databases.0.binding",
+  "env.production.r2_buckets.0.binding",
+  "env.production.assets.binding",
 ]);
 
-visit(config, (key, value) => {
+function visitWithPath(
+  value: unknown,
+  callback: (key: string, value: unknown, path: string) => void,
+  path = "",
+): void {
+  if (!value || typeof value !== "object") return;
+  for (const [key, child] of Object.entries(value)) {
+    const childPath = path ? `${path}.${key}` : key;
+    callback(key, child, childPath);
+    visitWithPath(child, callback, childPath);
+  }
+}
+
+visitWithPath(config, (key, value, path) => {
   if (forbiddenBindings.has(key.toLowerCase())) {
     fail(`Forbidden binding configuration exists: ${key}`);
   }
   if (key === "binding" && (typeof value !== "string" || !allowedBindings.has(value))) {
     fail(`Unexpected binding name: ${String(value)}`);
+  }
+  if (key === "binding" && !allowedBindingPaths.has(path)) {
+    fail(`Bindings may only be configured for DB, FILES, or ASSETS: ${path}`);
   }
   if (key === "name" && (typeof value !== "string" || !value.startsWith("veer-academy-"))) {
     fail(`Worker name must start with veer-academy-: ${String(value)}`);
@@ -82,6 +120,23 @@ visit(config, (key, value) => {
       const pattern = typeof route === "string" ? route : route?.pattern;
       if (typeof pattern !== "string" || pattern.includes("*")) {
         fail(`Routes must be exact and contain no wildcard: ${String(pattern)}`);
+      }
+    }
+  }
+  if (key === "triggers") {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      fail("Cron triggers must be configured as an object");
+    } else {
+      const triggerConfig = value as Record<string, unknown>;
+      if (Object.keys(triggerConfig).some((trigger) => trigger !== "crons")) {
+        fail("Only cron triggers are allowed");
+      }
+      if (
+        triggerConfig.crons !== undefined &&
+        (!Array.isArray(triggerConfig.crons) ||
+          triggerConfig.crons.some((cron) => typeof cron !== "string"))
+      ) {
+        fail("Cron triggers must be an array of cron expressions");
       }
     }
   }

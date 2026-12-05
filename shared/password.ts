@@ -2,6 +2,7 @@ const ITERATIONS = 100_000;
 const SALT_LENGTH = 16;
 const HASH_LENGTH = 32;
 const encoder = new TextEncoder();
+const temporaryPasswordAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
 
 function toBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -91,4 +92,22 @@ export async function verifyPassword(
 
   const actualHash = await derivePasswordHash(password, pepper, salt);
   return constantTimeEqual(actualHash, expectedHash);
+}
+
+export function generateTemporaryPassword(length = 12): string {
+  if (!Number.isSafeInteger(length) || length < 1 || length > 128) {
+    throw new Error("Temporary password length must be between 1 and 128");
+  }
+
+  const result: string[] = [];
+  const limit = Math.floor(256 / temporaryPasswordAlphabet.length) * temporaryPasswordAlphabet.length;
+  while (result.length < length) {
+    const bytes = crypto.getRandomValues(new Uint8Array(Math.max(16, length - result.length)));
+    for (const byte of bytes) {
+      if (byte >= limit) continue;
+      result.push(temporaryPasswordAlphabet[byte % temporaryPasswordAlphabet.length]);
+      if (result.length === length) break;
+    }
+  }
+  return result.join("");
 }

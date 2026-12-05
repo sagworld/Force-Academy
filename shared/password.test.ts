@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashPassword, verifyPassword } from "./password.js";
+import { generateTemporaryPassword, hashPassword, verifyPassword } from "./password.js";
 
 describe("password hashing", () => {
   const pepper = "test-only-pepper";
@@ -9,6 +9,19 @@ describe("password hashing", () => {
 
     expect(stored).toMatch(/^pbkdf2\$100000\$[A-Za-z0-9+/]{22}==\$[A-Za-z0-9+/]{43}=$/);
     await expect(verifyPassword("correct horse battery staple", stored, pepper)).resolves.toBe(true);
+  });
+
+  describe("temporary password generation", () => {
+    it("uses the requested length and an unambiguous alphabet", () => {
+      const password = generateTemporaryPassword();
+      expect(password).toHaveLength(12);
+      expect(password).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789]+$/);
+    });
+
+    it("rejects unsupported lengths", () => {
+      expect(() => generateTemporaryPassword(0)).toThrow(/between 1 and 128/);
+      expect(() => generateTemporaryPassword(129)).toThrow(/between 1 and 128/);
+    });
   });
 
   it("rejects a wrong password", async () => {

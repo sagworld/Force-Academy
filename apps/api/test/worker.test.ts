@@ -1,27 +1,8 @@
-import { env as workerEnv, SELF } from "cloudflare:test";
+import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { hostOnlyCookie, type HostOnlyCookieOptions } from "../../../shared/cookies.js";
-import { createApp } from "../src/index.js";
-import type { WorkerBindings } from "../src/bindings.js";
-
-declare module "cloudflare:test" {
-  interface ProvidedEnv extends WorkerBindings {}
-}
 
 const productionOrigin = "https://shauryaacademy.primesolutions.app";
-
-function testBindings(overrides: Partial<WorkerBindings> = {}): WorkerBindings {
-  return {
-    DB: workerEnv.DB,
-    FILES: workerEnv.FILES,
-    ASSETS: workerEnv.ASSETS,
-    APP_ENV: "production",
-    APP_ORIGIN: productionOrigin,
-    TIMEZONE: "Asia/Kolkata",
-    TEST_ROUTES: "true",
-    ...overrides,
-  };
-}
 
 describe("Worker API and static assets", () => {
   it("reports health after querying D1", async () => {
@@ -99,49 +80,6 @@ describe("Worker API and static assets", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/html");
     expect(body).toContain('<div id="root"></div>');
-  });
-
-  it("returns the standard JSON 404 when the benchmark flag is absent", async () => {
-    const response = await createApp().request(
-      `${productionOrigin}/api/v1/_bench/hash`,
-      { method: "POST", headers: { Origin: productionOrigin } },
-      testBindings(),
-    );
-
-    expect(response.status).toBe(404);
-    await expect(response.json()).resolves.toMatchObject({
-      code: "NOT_FOUND",
-      message: "API route not found",
-      requestId: expect.any(String),
-    });
-  });
-
-  it("runs the temporary benchmark when enabled and a pepper is configured", async () => {
-    const response = await createApp().request(
-      `${productionOrigin}/api/v1/_bench/hash`,
-      { method: "POST", headers: { Origin: productionOrigin } },
-      testBindings({ ENABLE_BENCH: "true", PEPPER: "test-only-pepper" }),
-    );
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ data: { ok: true } });
-  });
-
-  it("returns a generic INTERNAL error when the benchmark pepper is missing", async () => {
-    const response = await createApp().request(
-      `${productionOrigin}/api/v1/_bench/hash`,
-      { method: "POST", headers: { Origin: productionOrigin } },
-      testBindings({ ENABLE_BENCH: "true" }),
-    );
-
-    expect(response.status).toBe(500);
-    const body = await response.json();
-    expect(body).toMatchObject({
-      code: "INTERNAL",
-      message: "An unexpected error occurred",
-      requestId: expect.any(String),
-    });
-    expect(body).not.toHaveProperty("details");
   });
 });
 

@@ -10,12 +10,14 @@
       "vitest/globals"
     ],
     "strict": true,
+    "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
   "include": [
     "src/**/*.ts",
+    "scripts/**/*.ts",
     "test/**/*.ts",
     "../../shared/**/*.ts",
     "../../drizzle.config.ts",

@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import type { AppEnvironment, WorkerBindings } from "./bindings.js";
+import { registerAuthRoutes } from "./auth-routes.js";
+import { sessionMiddleware } from "./auth.js";
 import { errorResponse, handleApiError } from "./errors.js";
-import { hashPassword } from "../../../shared/password.js";
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -22,6 +23,16 @@ export function createApp(includeTestRoutes = false) {
 
   app.use("*", async (context, next) => {
     context.set("requestId", crypto.randomUUID());
+    await next();
+  });
+
+  app.use("/api/v1/auth/*", async (context, next) => {
+    context.header("Cache-Control", "no-store");
+    await next();
+  });
+
+  app.use("/api/v1/users/*/reset-password", async (context, next) => {
+    context.header("Cache-Control", "no-store");
     await next();
   });
 
@@ -51,6 +62,7 @@ export function createApp(includeTestRoutes = false) {
   });
 
   app.onError(handleApiError);
+  app.use("/api/v1/*", sessionMiddleware);
 
   app.get("/api/v1/health", async (context) => {
     const result = await context.env.DB.prepare("SELECT 1 AS value").first<{ value: number }>();
@@ -67,23 +79,13 @@ export function createApp(includeTestRoutes = false) {
     });
   });
 
-  app.post("/api/v1/_bench/hash", async (context) => {
-    if (context.env.ENABLE_BENCH !== "true") {
-      return errorResponse(context, "NOT_FOUND", "API route not found");
-    }
-    if (!context.env.PEPPER) {
-      return errorResponse(context, "INTERNAL", "An unexpected error occurred");
-    }
-
-    await hashPassword("veer-academy-benchmark-password", context.env.PEPPER);
-    return context.json({ data: { ok: true } });
-  });
-
   if (includeTestRoutes) {
     app.post("/api/v1/__test/origin", (context) =>
       context.json({ data: { reached: true } }),
     );
   }
+
+  registerAuthRoutes(app);
 
   app.notFound((context) => {
     const pathname = new URL(context.req.url).pathname;
@@ -105,6 +107,25 @@ const worker: ExportedHandler<WorkerBindings> = {
     const app = env.TEST_ROUTES === "true" ? testApp : apiApp;
     return app.fetch(request, env, executionContext);
   },
+  scheduled(_controller, env, executionContext) {
+    executionContext.waitUntil(deleteExpiredSessions(env.DB, new Date()));
+  },
 };
 
 export default worker;
+
+export async function deleteExpiredSessions(database: D1Database, now: Date): Promise<void> {
+  const idleCutoff = new Date(now.getTime() - 8 * 60 * 60 * 1000).toISOString();
+  await database
+    .prepare(
+      `DELETE FROM sessions
+       WHERE id IN (
+         SELECT id FROM sessions
+         WHERE expires_at <= ? OR last_seen_at <= ?
+         ORDER BY expires_at
+         LIMIT 200
+       )`,
+    )
+    .bind(now.toISOString(), idleCutoff)
+    .run();
+}

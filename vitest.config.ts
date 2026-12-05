@@ -1,4 +1,9 @@
-import { defineWorkersConfig } from "@cloudflare/vitest-pool-workers/config";
+import {
+  defineWorkersConfig,
+  readD1Migrations,
+} from "@cloudflare/vitest-pool-workers/config";
+
+const testMigrations = await readD1Migrations("./apps/api/migrations");
 
 export default defineWorkersConfig({
   test: {
@@ -12,6 +17,8 @@ export default defineWorkersConfig({
         miniflare: {
           bindings: {
             TEST_ROUTES: "true",
+            PEPPER: "vitest-only-pepper",
+            TEST_MIGRATIONS: JSON.stringify(testMigrations),
           },
         },
       },

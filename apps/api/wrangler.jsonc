@@ -43,6 +43,9 @@
     },
     "production": {
       "name": "veer-academy-prod",
+      "triggers": {
+        "crons": ["0 21 * * *"]
+      },
       "routes": [
         {
           "pattern": "shauryaacademy.primesolutions.app",
