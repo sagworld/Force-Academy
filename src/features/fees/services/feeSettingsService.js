@@ -1,5 +1,6 @@
-import { readData, updateStoredData } from "../../../shared/storage/index.js";
-import { getDataSnapshot, subscribeToData } from "../../../shared/storage/index.js";
+import {
+  getDataSnapshot, readData, subscribeToData, updateStoredData,
+} from "../../../shared/storage/index.js";
 import { apiClient } from "../../../services/apiClient.js";
 import { findStudentForUser } from "../../../shared/utils/identity.js";
 import { feeMapper } from "../mappers/feeMapper.js";
@@ -7,18 +8,18 @@ import { mockDelay } from "../../../shared/utils/mockDelay.js";
 
 export const USE_MOCK = true;
 
-export async function getStudentFeeAmounts() {
-  if (!USE_MOCK) return apiClient.get("fees/settings/student-fees");
-  await mockDelay();
-  return feeMapper.fromStored({ ...(readData().studentFees || {}) });
+export async function getStudentFeeAmounts(user) {
+  return getStudentFeeAmountsForUser(user);
 }
 
 export async function getStudentFeeAmountsForUser(user) {
+  if (!user) return {};
   if (!USE_MOCK) return apiClient.get("fees/settings/student-fees");
   await mockDelay();
   const data = readData();
   const fees = feeMapper.fromStored({ ...(data.studentFees || {}) });
   if (user?.role === "admin") return fees;
+  if (user?.role !== "student") return {};
   const student = findStudentForUser(data.students || [], user);
   return student && Object.prototype.hasOwnProperty.call(fees, student.id)
     ? { [student.id]: fees[student.id] }
@@ -38,16 +39,15 @@ export async function setStudentFee(studentId, amount) {
   return updated[studentId];
 }
 
-export async function getFeeQrCode() {
-  if (!USE_MOCK) return apiClient.get("fees/settings/qr-code");
-  await mockDelay();
-  return feeMapper.fromStored({ feeQrCode: readData().feeQrCode || "" }).feeQrCode;
+export async function getFeeQrCode(user) {
+  return getFeeQrCodeForUser(user);
 }
 
 export async function getFeeQrCodeForUser(user) {
-  if (!USE_MOCK) return user ? apiClient.get("fees/settings/qr-code") : "";
+  if (!user) return "";
+  if (!USE_MOCK) return apiClient.get("fees/settings/qr-code");
   await mockDelay();
-  return user ? feeMapper.fromStored({ feeQrCode: readData().feeQrCode || "" }).feeQrCode : "";
+  return feeMapper.fromStored({ feeQrCode: readData().feeQrCode || "" }).feeQrCode;
 }
 
 export async function setFeeQrCode(feeQrCode) {

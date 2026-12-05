@@ -23,13 +23,25 @@ export const noteService = createCollectionService("notes", selectNotesForUser, 
 export async function getNotesForUser(user) {
   return noteService.getForUser(user);
 }
-export const getNotes = noteService.getAll;
-export const getNoteById = noteService.getById;
-export const createNote = noteService.create;
-export const updateNote = noteService.update;
-export const deleteNote = noteService.remove;
+export async function getNotes(user) {
+  return noteService.getAll(user);
+}
+export async function getNoteById(id, options) {
+  return noteService.getById(id, options);
+}
+export async function createNote(record) {
+  return noteService.create(record);
+}
+export async function updateNote(id, record) {
+  return noteService.update(id, record);
+}
+export async function deleteNote(id) {
+  return noteService.remove(id);
+}
 
-export async function getNoteAttachment(id) {
+export async function getNoteAttachment(id, user) {
+  const note = await noteService.getById(id, { user });
+  if (!note) throw new Error(`Note not found or unavailable: ${id}`);
   if (!USE_MOCK) {
     return apiClient.get(`notes/${encodeURIComponent(id)}/attachment`, { responseType: "blob" });
   }

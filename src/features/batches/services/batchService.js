@@ -23,8 +23,18 @@ export const batchService = createCollectionService("batches", selectBatchesForU
   useMock: USE_MOCK,
   endpoint: "batches",
 });
-export const getBatches = batchService.getAll;
-export const getBatchById = batchService.getById;
-export const createBatch = batchService.create;
-export const updateBatch = batchService.update;
-export const deleteBatch = batchService.remove;
+export async function getBatches(user) {
+  return batchService.getAll(user);
+}
+export async function getBatchById(id, options) {
+  return batchService.getById(id, options);
+}
+export async function createBatch(record) {
+  return batchService.create(record);
+}
+export async function updateBatch(id, record) {
+  return batchService.update(id, record);
+}
+export async function deleteBatch(id) {
+  return batchService.remove(id);
+}

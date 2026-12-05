@@ -1,14 +1,29 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
 import { groundMapper } from "../mappers/groundMapper.js";
 
+function selectGroundsForUser(user, data) {
+  const allowedRoles = ["admin", "teacher", "student"];
+  return allowedRoles.includes(user?.role) && Array.isArray(data.grounds) ? data.grounds : [];
+}
+
 export const USE_MOCK = true;
-export const groundService = createCollectionService("grounds", null, {
+export const groundService = createCollectionService("grounds", selectGroundsForUser, {
   mapper: groundMapper,
   useMock: USE_MOCK,
   endpoint: "grounds",
 });
-export const getGrounds = groundService.getAll;
-export const getGroundById = groundService.getById;
-export const createGround = groundService.create;
-export const updateGround = groundService.update;
-export const deleteGround = groundService.remove;
+export async function getGrounds(user) {
+  return groundService.getAll(user);
+}
+export async function getGroundById(id, options) {
+  return groundService.getById(id, options);
+}
+export async function createGround(record) {
+  return groundService.create(record);
+}
+export async function updateGround(id, record) {
+  return groundService.update(id, record);
+}
+export async function deleteGround(id) {
+  return groundService.remove(id);
+}

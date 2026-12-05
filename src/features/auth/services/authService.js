@@ -1,7 +1,7 @@
 import { getStudents } from "../../students/index.js";
 import { getTrainers } from "../../trainers/index.js";
 import {
-  readData, removeStoredValue, setStoredValue, updateStoredData,
+  getStoredValue, readData, removeStoredValue, setStoredValue, updateStoredData,
 } from "../../../shared/storage/index.js";
 import { apiClient } from "../../../services/apiClient.js";
 import { authMapper } from "../mappers/authMapper.js";
@@ -38,6 +38,25 @@ export async function authenticate(role, username, password) {
 
 export async function clearAuthToken() {
   removeStoredValue("veer-academy-token");
+}
+
+export async function getPersistedUser() {
+  const serializedUser = getStoredValue("veer-academy-user");
+  if (!serializedUser) return null;
+  try {
+    return authMapper.fromStored(JSON.parse(serializedUser));
+  } catch (error) {
+    throw new Error("Could not read the persisted user session.", { cause: error });
+  }
+}
+
+export async function persistUser(user) {
+  setStoredValue("veer-academy-user", JSON.stringify(authMapper.toStored(user)));
+}
+
+export async function clearPersistedUser() {
+  removeStoredValue("veer-academy-user");
+  await clearAuthToken();
 }
 
 export async function changePassword(role, username, currentPassword, nextPassword) {

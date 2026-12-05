@@ -1,15 +1,13 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { getStoredValue, setStoredValue } from "../../shared/storage/localStore.js";
+import {
+  getLocalePreference, saveLocalePreference,
+} from "../../shared/services/uiPreferencesService.js";
 
 const UIContext = createContext(null);
 
-function readLocale() {
-  const locale = getStoredValue("veer-academy-locale");
-  return ["en", "mr", "hi"].includes(locale) ? locale : "en";
-}
-
 export function UIProvider({ children }) {
-  const [locale, setLocale] = useState(readLocale);
+  const [locale, setLocale] = useState("en");
+  const [localeLoaded, setLocaleLoaded] = useState(false);
   const [search, setSearch] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -17,8 +15,28 @@ export function UIProvider({ children }) {
   const [toast, setToast] = useState("");
 
   useEffect(() => {
-    setStoredValue("veer-academy-locale", locale);
-  }, [locale]);
+    let active = true;
+    getLocalePreference()
+      .then((storedLocale) => {
+        if (active) setLocale(storedLocale);
+      })
+      .catch((error) => {
+        console.error("Could not restore the language preference.", error);
+      })
+      .finally(() => {
+        if (active) setLocaleLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!localeLoaded) return;
+    saveLocalePreference(locale).catch((error) => {
+      console.error("Could not save the language preference.", error);
+    });
+  }, [locale, localeLoaded]);
 
   return (
     <UIContext.Provider value={{

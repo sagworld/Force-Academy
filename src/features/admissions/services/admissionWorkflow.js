@@ -4,6 +4,7 @@ import { prnForRecord } from "../../../shared/utils/index.js";
 import {
   createAdmission, deleteAdmission, getAdmissionById, getAdmissions, updateAdmission,
 } from "./admissionService.js";
+export { USE_MOCK } from "./admissionService.js";
 
 const adminUser = { role: "admin" };
 

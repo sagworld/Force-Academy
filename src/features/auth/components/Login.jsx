@@ -33,7 +33,7 @@ export function Login({ onLogin, onChangePassword, locale, setLocale, academyNam
         setError(t("The username or password is incorrect."));
         return;
       }
-      onLogin(user);
+      await onLogin(user);
     } catch (caughtError) {
       console.error("Could not sign in.", caughtError);
       setError(t("Could not sign in right now. Please try again."));

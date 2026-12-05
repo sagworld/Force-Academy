@@ -49,7 +49,15 @@ export function TeacherDashboard({ user, data, onNavigate, locale }) {
       <section className="panel student-dashboard-panel">
         <div className="panel-heading"><div><h2>{t("Recent absences")}</h2><p>{t("Attendance records for your assigned batches")}</p></div><button className="text-button" onClick={() => onNavigate("Class Attendance")}>{t("Review attendance")} <ArrowRight size={14} /></button></div>
         <div className="student-record-list">
-          {recentAbsences.map((record) => <div className="student-record-row" key={record.id}><div><b>{record.name}</b><small>{t(record.batch)} · {displayPaymentDate(record.date)}</small></div><StatusPill locale={locale}>{record.status}</StatusPill></div>)}
+          {recentAbsences.map((record) => {
+            const student = students.find((item) => record.studentId
+              ? item.id === record.studentId
+              : item.name === record.name);
+            const batchLabel = batches.some((batch) => batch.name === record.batch)
+              ? t(record.batch)
+              : t("Deleted batch");
+            return <div className="student-record-row" key={record.id}><div><b>{student?.name || t("Deleted student")}</b><small>{batchLabel} · {displayPaymentDate(record.date)}</small></div><StatusPill locale={locale}>{record.status}</StatusPill></div>;
+          })}
           {recentAbsences.length === 0 && <p className="student-empty-state">{t("No recent absences.")}</p>}
         </div>
       </section>

@@ -11,6 +11,7 @@ function selectTimetablesForUser(user, data) {
       .map((batch) => batch.name));
     return records.filter((record) => batchNames.has(record.batch));
   }
+  if (user?.role !== "student") return [];
   const student = findStudentForUser(data.students || [], user);
   return records.filter((record) => record.status !== "Cancelled" && record.batch === student?.batch);
 }
@@ -24,8 +25,18 @@ export const timetableService = createCollectionService("timetable", selectTimet
 export async function getTimetablesForUser(user) {
   return timetableService.getForUser(user);
 }
-export const getTimetables = timetableService.getAll;
-export const getTimetableById = timetableService.getById;
-export const createTimetable = timetableService.create;
-export const updateTimetable = timetableService.update;
-export const deleteTimetable = timetableService.remove;
+export async function getTimetables(user) {
+  return timetableService.getAll(user);
+}
+export async function getTimetableById(id, options) {
+  return timetableService.getById(id, options);
+}
+export async function createTimetable(record) {
+  return timetableService.create(record);
+}
+export async function updateTimetable(id, record) {
+  return timetableService.update(id, record);
+}
+export async function deleteTimetable(id) {
+  return timetableService.remove(id);
+}

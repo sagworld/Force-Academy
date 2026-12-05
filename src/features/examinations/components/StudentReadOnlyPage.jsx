@@ -9,7 +9,9 @@ import { NoteDownloadLink } from "../../notes/index.js";
 import { StatusPill } from "../../../shared/components/ui/index.js";
 import { StudentExamRunner } from "./StudentExamRunner.jsx";
 
-export function StudentReadOnlyPage({ page, user, students, records, locale }) {
+export function StudentReadOnlyPage({
+  page, user, students, batches = [], trainers = [], records, locale,
+}) {
   const t = (value) => translate(locale, value);
   const [activeExam, setActiveExam] = useState(null);
   const student = students.find((item) =>
@@ -39,15 +41,19 @@ export function StudentReadOnlyPage({ page, user, students, records, locale }) {
     : page === "Examinations"
       ? records.filter((record) => ["upcoming", "completed"].includes(record.status?.toLowerCase()))
       : records.filter(personalRecord);
-  const description = page === "Timetable"
-    ? `${t("Daily schedule for")} ${student?.batch ? t(student.batch) : t("your batch")}.`
-    : page === "Notice Board"
-    ? t("Read the latest notices and academy announcements.")
-    : page === "Notes"
-    ? t("Browse notes uploaded by your academy.")
-    : page === "Examinations"
-      ? t("View upcoming and completed academy exams.")
-      : t("Only your results and scores are shown.");
+  const displayRecordValue = (record, key) => {
+    if (key === "name" && page === "Results & Rankings") {
+      const linkedStudent = students.find((item) => record.studentId
+        ? item.id === record.studentId
+        : item.name?.trim().toLowerCase() === String(record.name || "").trim().toLowerCase());
+      return t(linkedStudent?.name || student?.name || "Deleted student");
+    }
+    if (key === "batch" && record.batch
+      && !batches.some((batch) => batch.name === record.batch)) return t("Deleted batch");
+    if (key === "trainer" && record.trainer
+      && !trainers.some((trainer) => trainer.name === record.trainer)) return t("Deleted trainer");
+    return t(record[key] ?? "—");
+  };
   const emptyMessage = page === "Timetable"
     ? t("No timetable entries are available for your batch.")
     : page === "Notice Board"
@@ -78,7 +84,7 @@ export function StudentReadOnlyPage({ page, user, students, records, locale }) {
           {pageColumns[page].map(([key]) => <td key={key}>
             {key === "attachment"
               ? page === "Notes" && record.attachment?.id
-                ? <NoteDownloadLink attachment={record.attachment} locale={locale} />
+                ? <NoteDownloadLink attachment={record.attachment} user={user} locale={locale} />
                 : record.attachment?.data
                   ? <a className="question-download-link" href={record.attachment.data} download={record.attachment.name}><Download size={13} />{t("Download")}</a>
                   : <span>—</span>
@@ -86,7 +92,7 @@ export function StudentReadOnlyPage({ page, user, students, records, locale }) {
               ? <StatusPill locale={locale}>{record[key]}</StatusPill>
               : key === "score"
                 ? <span className="score-text">{record[key]}</span>
-                : <span>{t(record[key])}</span>}
+                : <span>{displayRecordValue(record, key)}</span>}
           </td>)}
         </tr>)}
         {visibleRecords.length === 0 && <tr><td className="empty-row" colSpan={pageColumns[page].length}>{emptyMessage}</td></tr>}

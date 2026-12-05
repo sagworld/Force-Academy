@@ -77,9 +77,14 @@ export default function AppLayout() {
     return changed;
   }
 
-  function handleLogout() {
-    logoutUser();
-    navigate("/dashboard", { replace: true });
+  async function handleLogout() {
+    try {
+      await logoutUser();
+      navigate("/dashboard", { replace: true });
+    } catch (error) {
+      console.error("Could not complete sign out.", error);
+      setToast(t("Could not sign out completely. Please try again."));
+    }
   }
 
   return <div className={`app-shell ${collapsed ? "sidebar-collapsed" : ""} ${activePage === "Fees & Payments" ? "fee-page-shell" : ""} ${activePage === "Class Attendance" ? "attendance-shell" : ""}`}>

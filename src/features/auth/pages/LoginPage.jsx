@@ -9,9 +9,10 @@ import { Login } from "../index.js";
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, loginUser, changePassword } = useAuth();
+  const { user, authLoading, loginUser, changePassword } = useAuth();
   const { locale, setLocale, setToast } = useUI();
-  const { data: profiles } = useAcademyProfile();
+  const profileState = useAcademyProfile();
+  const { data: profiles } = profileState;
   const t = (value) => translate(locale, value);
   const profile = profiles[0] || {};
   const academyName = profile.name?.trim() || "Veer Defence Academy";
@@ -20,11 +21,19 @@ export default function LoginPage() {
     if (user) navigate("/dashboard", { replace: true });
   }, [navigate, user]);
 
-  function handleLogin(user) {
-    loginUser(user);
+  async function handleLogin(user) {
+    await loginUser(user);
     setToast(`${t("Welcome back,")} ${user.name}.`);
     navigate(location.state?.from?.pathname || "/dashboard", { replace: true });
   }
+
+  if (authLoading || profileState.loading) return <div className="route-loading" role="status">{t("Loading...")}</div>;
+  if (profileState.error) return <div className="content-area">
+    <div className="form-error" role="alert">
+      {t("Could not load academy profile. Please try again.")}
+      <button type="button" className="button button-outline" onClick={profileState.refresh}>{t("Retry")}</button>
+    </div>
+  </div>;
 
   return <Login
     onLogin={handleLogin}

@@ -1,0 +1,78 @@
+# Architecture
+
+## Structure
+
+```text
+src/
+  app/                 App.jsx, router.jsx, AuthContext, UIContext, route guards
+  features/<feature>/
+    components/        Feature UI
+    data/              Dashboard demo data
+    hooks/             Data loading and feature actions
+    mappers/           Stored/API <-> UI DTO mapping
+    pages/             Route entry components
+    services/          Async feature data access and mock/API switch
+  services/            apiClient.js
+  shared/
+    components/        Reusable UI and layouts
+    constants/         Navigation, roles, column definitions
+    hooks/             useCollection and shared navigation
+    services/          UI preference persistence
+    storage/           Reactive localStorage store and IndexedDB note files
+    utils/             Shared domain helpers
+```
+
+`@/` aliases to `src/` in Vite and `jsconfig.json`. Tailwind and existing CSS remain in use. No CSS `@apply` was introduced.
+
+## Routes: route -> page -> feature
+
+| Route | Page / feature | Allowed roles |
+|---|---|---|
+| `/login` | `auth/pages/LoginPage` | Public |
+| `/dashboard` | `dashboard/pages/DashboardPage` | admin, teacher, student |
+| `/notices` | `notices/pages/NoticeBoardPage` | admin, teacher, student |
+| `/academy-profile` | `academy-profile/pages/AcademyProfilePage` | admin |
+| `/students` | `students/pages/StudentsPage` | admin |
+| `/students/:id` | `students/pages/StudentDetailPage` | admin |
+| `/admissions` | `admissions/pages/AdmissionsPage` | admin |
+| `/batches` | `batches/pages/BatchesPage` | admin |
+| `/attendance` | `attendance/pages/AttendancePage` | admin, teacher, student |
+| `/ground-management` | `ground-management/pages/GroundManagementPage` | admin, teacher, student |
+| `/fees` | `fees/pages/FeesPage` | admin, student |
+| `/timetable` | `timetable/pages/TimetablePage` | admin, teacher, student |
+| `/teachers` | `trainers/pages/TrainersPage` | admin |
+| `/notes` | `notes/pages/NotesPage` | admin, teacher, student |
+| `/examinations` | `examinations/pages/ExaminationsPage` | admin, teacher, student |
+| `/results` | `results/pages/ResultsPage` | admin, teacher, student |
+| `*` | shared `NotFoundPage` within AppLayout | authenticated |
+
+The central router is `src/app/router.jsx`. Route pages are lazy-loaded. Auth routes use `AuthLayout`; protected routes use `AppLayout` with sidebar/header and `<Outlet />`. `ProtectedRoute` waits for session hydration and redirects unauthenticated users to `/login`; `RoleRoute` redirects disallowed roles to `/dashboard`. Sidebar filtering uses the same role-page constants.
+
+## Data flow and state
+
+Feature page → feature hook → async feature service → mapper → shared reactive mock storage (or API client when that feature's `USE_MOCK` is false). `useCollection` handles subscriptions, list query parameters, loading/error state, and create/update/remove actions. Feature services accept the current user for list and by-ID reads; mock selectors scope the result. In API mode, server-side authorization must enforce the same policy using the bearer token.
+
+`shared/storage/localStore.js` keeps a snapshot and synchronous `subscribe`/`getDataSnapshot` primitives required by `useSyncExternalStore`; mutations notify subscribers, including cross-tab `storage` events. Feature hooks consume service-provided subscription methods rather than importing storage. Auth and locale preference persistence also go through services.
+
+Auth and UI contexts hold the signed-in user, auth hydration, password-dialog state, locale, global search, sidebar/mobile-search state, and toast state. There is no state-management library.
+
+Cross-feature code imports public `index.js` exports. The dashboard service composes read selectors from feature indexes. `records` is a shared CRUD UI feature used by multiple route features.
+
+## Shared components
+
+- Layout: `AppLayout`, `AuthLayout`, `Sidebar`, `Header`, `NotFoundPage`
+- UI: `Avatar`, `LanguageSelect`, `MetricCard`, `StatusPill`
+- Records: `DataPage`, `FeatureCrudPage`, `RecordModal`
+- Common hooks/utilities: `useCollection`, `usePageNavigation`, date/fee/identity/PRN helpers
+
+## Adding a feature
+
+1. Add `features/<name>/` with a mapper, async service, hook, components, and page.
+2. Keep storage/API access inside the service; expose service/hook/component contracts from `index.js`.
+3. Accept the current user on list/get-by-ID reads and scope mock results; enforce authorization in the future API.
+4. Add a lazy route and role guard in `app/router.jsx`; add role navigation and `pagePaths`/column metadata where relevant.
+5. Add focused docs for fields, endpoints, permissions, validations, and deletion behavior. Run `npm run build`.
+
+## Deployment
+
+Set `VITE_API_BASE_URL` at build time for API mode. SPA hosting requires unknown paths to serve `index.html`; `public/_redirects` supplies the Netlify-style fallback and root `vercel.json` supplies the Vercel rewrite. Configure an equivalent fallback on other hosts. These files have not been verified against a deployed host.

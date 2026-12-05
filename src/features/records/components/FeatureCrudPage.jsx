@@ -132,6 +132,10 @@ export default function FeatureCrudPage({ page, service }) {
       total={total}
       summaryRecords={unfilteredData}
       summary={summary}
+      user={user}
+      students={students}
+      batches={batches}
+      trainers={trainers}
       filter={filter}
       setFilter={setFilter}
       currentPage={currentPage}

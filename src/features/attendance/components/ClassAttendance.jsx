@@ -46,6 +46,14 @@ export function ClassAttendance({ user, students, batches = [], records, onSave,
     (selectedCourse === "All courses" || student.course === selectedCourse)
     && (selectedSession === "All batches" || student.batch === selectedSession)
     && (selectedTrainer === "All trainers" || studentBatch(student)?.trainer === selectedTrainer));
+  const orphanedDayRecords = canManageAttendance
+    ? dayRecords.filter((record) => !managedStudents.some((student) => record.studentId
+      ? student.id === record.studentId
+      : student.name === record.name))
+    : [];
+  const displayBatch = (batchName) => batchName && batches.some((batch) => batch.name === batchName)
+    ? t(batchName)
+    : t("Deleted batch");
   const daysInMonth = new Date(Number(selectedMonth.slice(0, 4)), Number(selectedMonth.slice(5, 7)), 0).getDate();
   const latestDateInMonth = selectedMonth === currentMonth ? today : `${selectedMonth}-${String(daysInMonth).padStart(2, "0")}`;
 
@@ -106,9 +114,9 @@ export function ClassAttendance({ user, students, batches = [], records, onSave,
         <div className="metric-card"><div className="metric-top">{t("Leave days")}</div><div className="metric-value">{leaveCount}</div></div>
       </div>
       <section className="panel records-panel">
-        <div className="panel-heading attendance-history-heading"><div><h2>{t("Your monthly attendance")}</h2><p>{ownStudent ? t(ownStudent.batch) : ""}</p></div></div>
+        <div className="panel-heading attendance-history-heading"><div><h2>{t("Your monthly attendance")}</h2><p>{ownStudent ? displayBatch(ownStudent.batch) : t("Deleted student")}</p></div></div>
         <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("Date")}</th><th>{t("Batch")}</th><th>{t("Attendance")}</th></tr></thead><tbody>
-          {monthRecords.sort((a, b) => attendanceDateKey(b.date).localeCompare(attendanceDateKey(a.date))).map((record) => <tr key={record.id}><td>{formatDate(record.date)}</td><td>{t(record.batch)}</td><td><StatusPill locale={locale}>{record.status}</StatusPill></td></tr>)}
+          {monthRecords.sort((a, b) => attendanceDateKey(b.date).localeCompare(attendanceDateKey(a.date))).map((record) => <tr key={record.id}><td>{formatDate(record.date)}</td><td>{displayBatch(record.batch)}</td><td><StatusPill locale={locale}>{record.status}</StatusPill></td></tr>)}
           {monthRecords.length === 0 && <tr><td className="empty-row" colSpan="3">{t("No attendance records for this month.")}</td></tr>}
         </tbody></table></div>
       </section>
@@ -130,6 +138,7 @@ export function ClassAttendance({ user, students, batches = [], records, onSave,
               <span>{abbreviation}</span>
             </label>)}
           </div></td></tr>)}
+          {orphanedDayRecords.map((record) => <tr key={`orphan-${record.id}`}><td>{t("Deleted student")}</td><td>{displayBatch(record.batch)}</td><td><StatusPill locale={locale}>{record.status}</StatusPill></td></tr>)}
           {visibleStudents.length === 0 && <tr><td className="empty-row" colSpan="3">{t("No records found. Try adjusting your search or filters.")}</td></tr>}
         </tbody></table></div>
         <div className="attendance-save-footer">{error && <span className="form-error" role="alert">{error}</span>}<button className="button button-dark" onClick={saveSelectedDate}><Check size={15} />{t("Save attendance")}</button></div>

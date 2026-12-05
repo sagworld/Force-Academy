@@ -17,6 +17,7 @@ function selectAttendanceForUser(user, data) {
       .map((batch) => batch.name));
     return records.filter((record) => batchNames.has(record.batch));
   }
+  if (user?.role !== "student") return [];
   const student = findStudentForUser(data.students || [], user);
   return records.filter((record) => student
     ? record.studentId ? record.studentId === student.id : record.name === student.name
@@ -50,8 +51,18 @@ export const attendanceService = createCollectionService("attendance", selectAtt
   useMock: USE_MOCK,
   endpoint: "attendance",
 });
-export const getAttendance = attendanceService.getAll;
-export const getAttendanceById = attendanceService.getById;
-export const createAttendance = attendanceService.create;
-export const updateAttendance = attendanceService.update;
-export const deleteAttendance = attendanceService.remove;
+export async function getAttendance(user) {
+  return attendanceService.getAll(user);
+}
+export async function getAttendanceById(id, options) {
+  return attendanceService.getById(id, options);
+}
+export async function createAttendance(record) {
+  return attendanceService.create(record);
+}
+export async function updateAttendance(id, record) {
+  return attendanceService.update(id, record);
+}
+export async function deleteAttendance(id) {
+  return attendanceService.remove(id);
+}

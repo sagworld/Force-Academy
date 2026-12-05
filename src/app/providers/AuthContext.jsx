@@ -1,35 +1,44 @@
-import { createContext, useContext, useState } from "react";
-import { getStoredValue, removeStoredValue, setStoredValue } from "../../shared/storage/localStore.js";
+import { createContext, useContext, useEffect, useState } from "react";
 import {
   changePassword as changePasswordService,
-  clearAuthToken,
+  clearPersistedUser,
+  getPersistedUser,
+  persistUser,
 } from "../../features/auth/index.js";
 
 const AuthContext = createContext(null);
 
-function readUser() {
-  try {
-    return JSON.parse(getStoredValue("veer-academy-user"));
-  } catch {
-    return null;
-  }
-}
-
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(readUser);
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
 
-  function loginUser(nextUser) {
+  useEffect(() => {
+    let active = true;
+    getPersistedUser()
+      .then((persistedUser) => {
+        if (active) setUser(persistedUser);
+      })
+      .catch((error) => {
+        console.error("Could not restore the user session.", error);
+        if (active) setUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function loginUser(nextUser) {
+    await persistUser(nextUser);
     setUser(nextUser);
-    setStoredValue("veer-academy-user", JSON.stringify(nextUser));
   }
 
-  function logoutUser() {
+  async function logoutUser() {
     setUser(null);
-    removeStoredValue("veer-academy-user");
-    clearAuthToken().catch((error) => {
-      console.error("Could not clear the authentication token.", error);
-    });
+    await clearPersistedUser();
   }
 
   function changePassword(role, username, currentPassword, nextPassword) {
@@ -38,7 +47,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider value={{
-      user, setUser, loginUser, logoutUser, changePassword,
+      user, authLoading, loginUser, logoutUser, changePassword,
       passwordModalOpen, setPasswordModalOpen,
     }}>
       {children}

@@ -16,6 +16,7 @@ function selectStudentsForUser(user, data) {
       .map((batch) => batch.name));
     return students.filter((student) => batchNames.has(student.batch));
   }
+  if (user?.role !== "student") return [];
   const student = findStudentForUser(students, user);
   return student ? [student] : [];
 }
@@ -61,7 +62,15 @@ export async function createStudent(record) {
 }
 
 export const studentService = { ...collectionService, create: createStudent };
-export const getStudents = studentService.getAll;
-export const getStudentById = studentService.getById;
-export const updateStudent = studentService.update;
-export const deleteStudent = studentService.remove;
+export async function getStudents(user) {
+  return studentService.getAll(user);
+}
+export async function getStudentById(id, options) {
+  return studentService.getById(id, options);
+}
+export async function updateStudent(id, record) {
+  return studentService.update(id, record);
+}
+export async function deleteStudent(id) {
+  return studentService.remove(id);
+}

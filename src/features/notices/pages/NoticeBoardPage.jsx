@@ -5,13 +5,33 @@ import { useNotice } from "../index.js";
 import { noticeService } from "../services/noticeService.js";
 import { FeatureCrudPage } from "../../records/index.js";
 import { StudentReadOnlyPage } from "../../examinations/index.js";
+import { translate } from "../../../shared/i18n/index.js";
 
 export default function NoticeBoardPage() {
   const { user } = useAuth();
   const { locale } = useUI();
-  const { data: students } = useStudent(user);
-  const { data: records } = useNotice(user);
+  const studentsState = useStudent(user);
+  const noticesState = useNotice(user);
+  const { data: students } = studentsState;
+  const { data: records } = noticesState;
   if (user.role !== "admin") {
+    const t = (value) => translate(locale, value);
+    const error = studentsState.error || noticesState.error;
+    if (error) return <div className="content-area">
+      <div className="form-error" role="alert">
+        {t("Could not load notices. Please try again.")}
+        <button
+          type="button"
+          className="button button-outline"
+          onClick={() => Promise.all([studentsState.refresh(), noticesState.refresh()])}
+        >
+          {t("Retry")}
+        </button>
+      </div>
+    </div>;
+    if (studentsState.loading || noticesState.loading) {
+      return <div className="content-area" role="status">{t("Loading...")}</div>;
+    }
     return <StudentReadOnlyPage page="Notice Board" user={user} students={students} records={records} locale={locale} />;
   }
   return <FeatureCrudPage page="Notice Board" service={noticeService} />;

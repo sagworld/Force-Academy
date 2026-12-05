@@ -27,3 +27,17 @@ Current delete actions remove only the selected collection record. The frontend 
 - **ASSUMPTION:** Courses are labels embedded in student and batch records, not a standalone entity. There is no course service or dedicated course route in the current app.
 - Batch, trainer, student, and examination relationships are often represented by display names or strings instead of IDs. Decide whether the backend will normalize these relationships and how migrations should preserve existing records.
 - Fee totals, attendance percentages, test results, and example dashboard metrics include hardcoded or locally computed values. Confirm which values are authoritative and which calculations belong on the backend.
+
+## Additional validations and backend decisions
+
+- The admission workflow currently deletes matching student records when an application is saved with a status other than Approved. Confirm whether this is intended; it is potentially destructive.
+- Confirm stable foreign keys, course modeling, and allowed status transitions. Current student/batch/trainer/exam relationships frequently use names or display strings.
+- PRN generation and uniqueness, attendance uniqueness per student/date, fee currency/rounding/refunds, receipt sequencing, exam timing/attempt rules, and ranking/percentile calculations need authoritative server rules.
+- Exam duration is descriptive today; the client has no timer or persisted attempt. Browser tab-switch/copy restrictions can be bypassed and are not security controls.
+- File limits are inconsistent: notes allow up to 1 GiB, examination attachments up to 1 MiB, and the exam preview path has no common size cap. Define server-side MIME/size limits, malware scanning, storage, and retention.
+- The fee parser removes currency characters client-side; define canonical decimal precision, negative/invalid amount handling, and partial/overpayment/refund behavior.
+- Dashboard KPIs, check-in times, and several banner counts are demo values. Decide which should be computed from authoritative records.
+- Agree API query conventions, update verb, list envelope, error codes, receipt response format, public profile fields, token lifecycle, and CORS/CSRF policy.
+- Data migration must include localStorage `veer-academy-data`, `veer-academy-user`, locale preferences, and IndexedDB `veer-academy-notes` files. Resolve duplicate PRNs and orphan references, and remove plaintext passwords.
+- **ASSUMPTION:** `public` is a read-only role used only to fetch academy branding on the login screen; confirm which profile fields may be public.
+- Netlify-style `_redirects` and Vercel rewrite files exist, but deployed SPA fallback behavior remains unverified.

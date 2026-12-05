@@ -18,8 +18,18 @@ export const examinationService = createCollectionService("examinations", select
 export async function getExaminationsForUser(user) {
   return examinationService.getForUser(user);
 }
-export const getExaminations = examinationService.getAll;
-export const getExaminationById = examinationService.getById;
-export const createExamination = examinationService.create;
-export const updateExamination = examinationService.update;
-export const deleteExamination = examinationService.remove;
+export async function getExaminations(user) {
+  return examinationService.getAll(user);
+}
+export async function getExaminationById(id, options) {
+  return examinationService.getById(id, options);
+}
+export async function createExamination(record) {
+  return examinationService.create(record);
+}
+export async function updateExamination(id, record) {
+  return examinationService.update(id, record);
+}
+export async function deleteExamination(id) {
+  return examinationService.remove(id);
+}

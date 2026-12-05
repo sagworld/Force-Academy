@@ -42,7 +42,9 @@ export function Dashboard({ data, onNavigate, locale }) {
           </div>
           <div className="chart-legend"><span><i className="legend-dot green" />{t("Attendance")}</span><span><i className="legend-dot pale" />{t("Enrolments")}</span><span className="chart-average"><b>{weeklyAverage}</b><small>{t("weekly average")}</small></span></div>
           <div className="chart-wrap">
-            <ResponsiveContainer width="100%" height="100%">
+            {weeklyData.length === 0
+              ? <p className="student-empty-state">{t("No attendance data available.")}</p>
+              : <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={weeklyData} margin={{ top: 10, right: 4, left: -18, bottom: 0 }}>
                 <defs>
                   <linearGradient id="attendanceFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2f7858" stopOpacity={0.19} /><stop offset="95%" stopColor="#2f7858" stopOpacity={0} /></linearGradient>
@@ -55,7 +57,7 @@ export function Dashboard({ data, onNavigate, locale }) {
                 <Area type="monotone" dataKey="enrolments" name={t("Enrolments")} stroke="#a9ccb8" strokeWidth={2} fill="url(#enrolmentFill)" />
                 <Area type="monotone" dataKey="attendance" name={t("Attendance")} stroke="#327856" strokeWidth={2.5} fill="url(#attendanceFill)" activeDot={{ r: 5, fill: "#327856", stroke: "#fff", strokeWidth: 3 }} />
               </AreaChart>
-            </ResponsiveContainer>
+              </ResponsiveContainer>}
           </div>
           <div className="chart-footer"><span><i className="tiny-indicator" /> {t("Daily attendance rate")}</span><button className="text-button" onClick={() => onNavigate("Class Attendance")}>{t("View attendance")} <ArrowRight size={14} /></button></div>
         </section>
@@ -70,6 +72,7 @@ export function Dashboard({ data, onNavigate, locale }) {
             {recentCheckins.map(({ student, batch, time }) => (
               <div className="checkin-row" key={student.id}><Avatar {...student} /><div className="checkin-name"><b>{student.name}</b><small>{t(batch)}</small></div><span className="checkin-time">{time} AM</span></div>
             ))}
+            {recentCheckins.length === 0 && <p className="student-empty-state">{t("No recent check-ins.")}</p>}
           </div>
         </section>
       </div>
@@ -77,7 +80,8 @@ export function Dashboard({ data, onNavigate, locale }) {
         <section className="panel table-panel">
           <div className="panel-heading"><div><h2>{t("Recent admissions")}</h2><p>{t("Applications that need your attention")}</p></div><button className="text-button" onClick={() => onNavigate("Admissions")}>{t("All applications")} <ArrowRight size={14} /></button></div>
           <div className="mini-admissions">
-            {data.admissions.slice(0, 3).map((item) => <div className="mini-admission-row" key={item.id}><Avatar {...item} /><div className="checkin-name"><b>{item.name}</b><small>{item.id} · {item.course.split(" · ")[1]} intake</small></div><StatusPill locale={locale}>{item.status}</StatusPill><button className="row-arrow" onClick={() => onNavigate("Admissions")} aria-label={`${t("View")} ${item.name}`}><ChevronRight size={16} /></button></div>)}
+            {data.admissions.slice(0, 3).map((item) => <div className="mini-admission-row" key={item.id}><Avatar {...item} /><div className="checkin-name"><b>{item.name}</b><small>{item.id} · {item.course?.split(" · ")[1] || t("intake")}</small></div><StatusPill locale={locale}>{item.status}</StatusPill><button className="row-arrow" onClick={() => onNavigate("Admissions")} aria-label={`${t("View")} ${item.name}`}><ChevronRight size={16} /></button></div>)}
+            {data.admissions.length === 0 && <p className="student-empty-state">{t("No admissions need review.")}</p>}
           </div>
         </section>
         <section className="panel exam-panel">

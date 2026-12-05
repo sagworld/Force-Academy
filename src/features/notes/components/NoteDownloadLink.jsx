@@ -8,7 +8,7 @@ import { getNoteAttachment } from "../services/noteService.js";
 
 
 
-export function NoteDownloadLink({ attachment, locale }) {
+export function NoteDownloadLink({ attachment, user, locale }) {
   const t = (value) => translate(locale, value);
   const [href, setHref] = useState("");
   const [error, setError] = useState("");
@@ -18,7 +18,7 @@ export function NoteDownloadLink({ attachment, locale }) {
     let objectUrl = "";
     setHref("");
     setError("");
-    getNoteAttachment(attachment.id)
+    getNoteAttachment(attachment.id, user)
       .then((file) => {
         if (!active) return;
         if (!file) {
@@ -35,7 +35,7 @@ export function NoteDownloadLink({ attachment, locale }) {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [attachment.id, locale]);
+  }, [attachment.id, locale, user]);
 
   if (error) return <span role="alert">{error}</span>;
   if (!href) return <span>{t("Loading notes file...")}</span>;

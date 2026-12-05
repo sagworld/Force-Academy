@@ -14,6 +14,11 @@ function selectPaymentsForUser(user, data) {
   const payments = Array.isArray(data.payments) ? data.payments : [];
   if (user?.role === "student") {
     const student = findStudentForUser(data.students || [], user);
+    if (!student) {
+      const username = String(user.name || "").trim().toLowerCase();
+      return payments.filter((payment) =>
+        String(payment.name || "").trim().toLowerCase() === username);
+    }
     return payments.filter((payment) => recordBelongsToStudent(payment, student));
   }
   return user?.role === "admin" ? payments : [];
@@ -27,11 +32,21 @@ export const paymentService = createCollectionService("payments", selectPayments
 export async function getPaymentsForUser(user) {
   return paymentService.getForUser(user);
 }
-export const getPayments = paymentService.getAll;
-export const getPaymentById = paymentService.getById;
-export const createPayment = paymentService.create;
-export const updatePayment = paymentService.update;
-export const deletePayment = paymentService.remove;
+export async function getPayments(user) {
+  return paymentService.getAll(user);
+}
+export async function getPaymentById(id, options) {
+  return paymentService.getById(id, options);
+}
+export async function createPayment(record) {
+  return paymentService.create(record);
+}
+export async function updatePayment(id, record) {
+  return paymentService.update(id, record);
+}
+export async function deletePayment(id) {
+  return paymentService.remove(id);
+}
 
 export async function savePaymentRecord(record, existingId) {
   if (!USE_MOCK) {
@@ -81,20 +96,23 @@ export async function savePaymentRecord(record, existingId) {
   return receipt;
 }
 
-export async function getPaymentReceiptData(payment) {
+export async function getPaymentReceiptData(payment, user) {
+  if (!user) throw new Error("A signed-in user is required to read a payment receipt.");
+  const authorizedPayment = await getPaymentById(payment.id, { user });
+  if (!authorizedPayment) throw new Error(`Payment not found: ${payment.id}`);
   if (!USE_MOCK) {
-    return apiClient.get(`fees/payments/${encodeURIComponent(payment.id)}/receipt`);
+    return apiClient.get(`fees/payments/${encodeURIComponent(authorizedPayment.id)}/receipt`);
   }
   await mockDelay();
   const data = readData();
-  const student = (data.students || []).find((item) => paymentBelongsToStudent(payment, item));
+  const student = (data.students || []).find((item) => paymentBelongsToStudent(authorizedPayment, item));
   const fee = student ? data.studentFees?.[student.id] : null;
   const paid = (data.payments || [])
     .filter((item) => item.status?.toLowerCase() === "paid"
-      && paymentBelongsToStudent(item, student || { id: "", name: payment.name }))
+      && paymentBelongsToStudent(item, student || { id: "", name: authorizedPayment.name }))
     .reduce((sum, item) => sum + parseFeeAmount(item.amount), 0);
-  const pending = Object.prototype.hasOwnProperty.call(payment, "pendingFees")
-    ? payment.pendingFees
+  const pending = Object.prototype.hasOwnProperty.call(authorizedPayment, "pendingFees")
+    ? authorizedPayment.pendingFees
     : fee === "" || fee === undefined || fee === null
       ? null
       : Math.max(0, parseFeeAmount(fee) - paid);

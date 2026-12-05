@@ -23,8 +23,18 @@ export const trainerService = createCollectionService("trainers", selectTrainers
 export async function getTrainersForUser(user) {
   return trainerService.getForUser(user);
 }
-export const getTrainers = trainerService.getAll;
-export const getTrainerById = trainerService.getById;
-export const createTrainer = trainerService.create;
-export const updateTrainer = trainerService.update;
-export const deleteTrainer = trainerService.remove;
+export async function getTrainers(user) {
+  return trainerService.getAll(user);
+}
+export async function getTrainerById(id, options) {
+  return trainerService.getById(id, options);
+}
+export async function createTrainer(record) {
+  return trainerService.create(record);
+}
+export async function updateTrainer(id, record) {
+  return trainerService.update(id, record);
+}
+export async function deleteTrainer(id) {
+  return trainerService.remove(id);
+}

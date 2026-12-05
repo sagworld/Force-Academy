@@ -40,6 +40,9 @@ export function StudentDashboard({ user, data, onNavigate, locale }) {
     .filter((item) => item.day === todayName && (!student?.batch || item.batch === student.batch) && item.status !== "Cancelled")
     .sort((left, right) => left.startTime.localeCompare(right.startTime));
   const batch = (data.batches || []).find((item) => item.name === student?.batch);
+  const batchLabel = student?.batch
+    ? batch ? t(student.batch) : t("Deleted batch")
+    : t("Unassigned batch");
   const trainer = (data.trainers || []).find((item) => item.name === batch?.trainer);
   const presentDays = attendance.filter((record) => record.status === "Present").length;
   const attendanceRate = attendance.length ? `${Math.round((presentDays / attendance.length) * 100)}%` : "—";
@@ -76,7 +79,7 @@ export function StudentDashboard({ user, data, onNavigate, locale }) {
       <div className="welcome-copy">
         <div className="eyebrow"><GraduationCap size={14} />{t("Your progress")}</div>
         <h1>{t("Welcome back,")} {student?.name || user.name}</h1>
-        <p>{student ? `${t(student.course)} · ${t(student.batch)}` : t("Your student profile is not linked yet.")}</p>
+        <p>{student ? `${t(student.course)} · ${batchLabel}` : t("Your student profile is not linked yet.")}</p>
         {student && <div className="student-profile-meta">
           <span>{t("PRN Number")}: <b>{student.prn}</b></span>
           <span>{t("Student ID")}: <b>{student.id}</b></span>
@@ -129,7 +132,7 @@ export function StudentDashboard({ user, data, onNavigate, locale }) {
         <div className="panel-heading"><div><h2>{t("Exam results")}</h2><p>{t("Your recorded scores and performance")}</p></div></div>
         <div className="student-record-list">
           {results.map((result) => <div className="student-record-row student-result-row" key={result.id}>
-            <div><b>{t(result.name)}</b><small>{t(result.batch)}</small></div><div className="student-payment-value"><b>{result.score}</b><StatusPill locale={locale}>{result.status}</StatusPill></div>
+            <div><b>{t(result.name || student?.name || "Deleted student")}</b><small>{result.batch ? (data.batches || []).some((item) => item.name === result.batch) ? t(result.batch) : t("Deleted batch") : t("Unassigned batch")}</small></div><div className="student-payment-value"><b>{result.score ?? "—"}</b><StatusPill locale={locale}>{result.status}</StatusPill></div>
           </div>)}
           {results.length === 0 && <p className="student-empty-state">{t("No exam results yet.")}</p>}
         </div>

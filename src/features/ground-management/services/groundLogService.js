@@ -18,7 +18,13 @@ function selectGroundLogsForUser(user, data) {
       .map((batch) => batch.name));
     return entries.filter((entry) => batchNames.has(entry.batch));
   }
+  if (user?.role !== "student") return [];
   const student = findStudentForUser(data.students || [], user);
+  if (!student) {
+    const username = String(user?.name || "").trim().toLowerCase();
+    return entries.filter((entry) =>
+      String(entry.name || "").trim().toLowerCase() === username);
+  }
   return entries.filter((entry) => recordBelongsToStudent(entry, student));
 }
 
@@ -50,16 +56,15 @@ export async function saveGroundLog(entry) {
   return groundMapper.fromStored(storedEntry);
 }
 
-export async function getGroundTargets() {
-  if (!USE_MOCK) return apiClient.get("ground-management/targets");
-  await mockDelay();
-  return readData().groundTargets || {};
+export async function getGroundTargets(user) {
+  return getGroundTargetsForUser(user);
 }
 
 export async function getGroundTargetsForUser(user) {
-  if (!USE_MOCK) return user ? apiClient.get("ground-management/targets") : {};
+  if (!["admin", "teacher", "student"].includes(user?.role)) return {};
+  if (!USE_MOCK) return apiClient.get("ground-management/targets");
   await mockDelay();
-  return user ? readData().groundTargets || {} : {};
+  return readData().groundTargets || {};
 }
 
 export async function saveGroundTargets(targets) {

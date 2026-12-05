@@ -14,8 +14,18 @@ export const admissionService = createCollectionService("admissions", selectAdmi
 export async function getAdmissionsForUser(user) {
   return admissionService.getForUser(user);
 }
-export const getAdmissions = admissionService.getAll;
-export const getAdmissionById = admissionService.getById;
-export const createAdmission = admissionService.create;
-export const updateAdmission = admissionService.update;
-export const deleteAdmission = admissionService.remove;
+export async function getAdmissions(user) {
+  return admissionService.getAll(user);
+}
+export async function getAdmissionById(id, options) {
+  return admissionService.getById(id, options);
+}
+export async function createAdmission(record) {
+  return admissionService.create(record);
+}
+export async function updateAdmission(id, record) {
+  return admissionService.update(id, record);
+}
+export async function deleteAdmission(id) {
+  return admissionService.remove(id);
+}

@@ -47,7 +47,7 @@ export default function FeesPage() {
 
   async function downloadReceipt(payment) {
     try {
-      const { student, pending } = await getPaymentReceiptData(payment);
+      const { student, pending } = await getPaymentReceiptData(payment, user);
       await downloadFeeReceipt(payment, student, profileName, pending);
     } catch (caughtError) {
       console.error("Could not generate fee receipt PDF.", caughtError);
@@ -145,6 +145,9 @@ export default function FeesPage() {
         page="Fees & Payments"
         records={payments}
         total={total}
+        students={students}
+        batches={batches}
+        trainers={trainers}
         filter={filter}
         setFilter={setFilter}
         currentPage={currentPage}
