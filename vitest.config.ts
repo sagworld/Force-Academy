@@ -7,7 +7,7 @@ export default defineWorkersConfig({
       workers: {
         wrangler: {
           configPath: "./apps/api/wrangler.jsonc",
-          environment: "staging",
+          environment: "production",
         },
         miniflare: {
           bindings: {

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnvironment, WorkerBindings } from "./bindings.js";
 import { errorResponse, handleApiError } from "./errors.js";
+import { hashPassword } from "../../../shared/password.js";
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -16,7 +17,7 @@ const contentSecurityPolicy = [
   "font-src 'self' https://fonts.gstatic.com",
 ].join("; ");
 
-function createApp(includeTestRoutes = false) {
+export function createApp(includeTestRoutes = false) {
   const app = new Hono<AppEnvironment>();
 
   app.use("*", async (context, next) => {
@@ -64,6 +65,18 @@ function createApp(includeTestRoutes = false) {
         db: "ok",
       },
     });
+  });
+
+  app.post("/api/v1/_bench/hash", async (context) => {
+    if (context.env.ENABLE_BENCH !== "true") {
+      return errorResponse(context, "NOT_FOUND", "API route not found");
+    }
+    if (!context.env.PEPPER) {
+      return errorResponse(context, "INTERNAL", "An unexpected error occurred");
+    }
+
+    await hashPassword("veer-academy-benchmark-password", context.env.PEPPER);
+    return context.json({ data: { ok: true } });
   });
 
   if (includeTestRoutes) {

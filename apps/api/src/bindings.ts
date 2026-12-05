@@ -5,6 +5,8 @@ export interface WorkerBindings {
   APP_ENV: "staging" | "production";
   APP_ORIGIN: string;
   TIMEZONE: string;
+  ENABLE_BENCH?: string;
+  PEPPER?: string;
   TEST_ROUTES?: string;
 }
 

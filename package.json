@@ -14,12 +14,12 @@
     "dev": "npm run dev --workspace @veer-academy/web",
     "build": "npm run build:web",
     "preview": "npm run preview --workspace @veer-academy/web",
-    "dev:api": "npm run check:isolation && npm run build:web && wrangler dev --config apps/api/wrangler.jsonc --env staging",
+    "dev:api": "npm run check:isolation && npm run build:web && wrangler dev --config apps/api/wrangler.jsonc --env production",
     "build:web": "npm run build --workspace @veer-academy/web",
     "typecheck": "tsc --noEmit -p apps/api/tsconfig.json",
     "test": "npm run build:web && vitest run",
     "check:isolation": "node --experimental-strip-types scripts/check-isolation.ts",
-    "deploy:staging": "npm run check:isolation && npm run build:web && wrangler deploy --config apps/api/wrangler.jsonc --env staging"
+    "deploy:production": "npm run check:isolation && npm run build:web && wrangler deploy --config apps/api/wrangler.jsonc --env production"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "0.12.0",

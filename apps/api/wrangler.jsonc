@@ -52,7 +52,9 @@
       "vars": {
         "APP_ENV": "production",
         "APP_ORIGIN": "https://shauryaacademy.primesolutions.app",
-        "TIMEZONE": "Asia/Kolkata"
+        "TIMEZONE": "Asia/Kolkata",
+        // TODO(B1b): remove this flag with the temporary password benchmark route.
+        "ENABLE_BENCH": "true"
       },
       "d1_databases": [
         {
