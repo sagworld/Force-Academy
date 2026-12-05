@@ -50,11 +50,11 @@ The central router is `apps/web/src/app/router.jsx`. Route pages are lazy-loaded
 
 ## Data flow and state
 
-Feature page → feature hook → async feature service → mapper → shared reactive mock storage (or API client when that feature's `USE_MOCK` is false). `useCollection` handles subscriptions, list query parameters, loading/error state, and create/update/remove actions. Feature services accept the current user for list and by-ID reads; mock selectors scope the result. In API mode, server-side authorization must enforce the same policy using the bearer token.
+Feature page → feature hook → async feature service → mapper → shared reactive mock storage (or API client when that feature's `USE_MOCK` is false). `useCollection` handles subscriptions, list query parameters, loading/error state, and create/update/remove actions. Feature services accept the current user for list and by-ID reads; mock selectors scope the result. Auth and academy-profile operations use the same-origin API; other feature data remains mock-backed until later phases.
 
 `apps/web/src/shared/storage/localStore.js` keeps a snapshot and synchronous `subscribe`/`getDataSnapshot` primitives required by `useSyncExternalStore`; mutations notify subscribers, including cross-tab `storage` events. Feature hooks consume service-provided subscription methods rather than importing storage. Auth and locale preference persistence also go through services.
 
-Auth and UI contexts hold the signed-in user, auth hydration, password-dialog state, locale, global search, sidebar/mobile-search state, and toast state. There is no state-management library.
+Auth and UI contexts hold the signed-in user, auth hydration, password-dialog state, locale, global search, sidebar/mobile-search state, and toast state. Auth state is loaded from `/api/v1/auth/me` and is not persisted in localStorage; the API session uses the host-only `__Host-vasid` cookie. A forced password change gates protected routes. The academy profile is loaded/saved through the API. Other UI data continues to use mock localStorage/IndexedDB. There is no state-management library.
 
 Cross-feature code imports public `index.js` exports. The dashboard service composes read selectors from feature indexes. `records` is a shared CRUD UI feature used by multiple route features.
 
@@ -79,4 +79,6 @@ The React app is in `apps/web`; the Worker API and static asset configuration ar
 
 The production custom domain is `shauryaacademy.primesolutions.app`; confirm it before deploying. A staging environment remains in the Wrangler config for isolation completeness but is unused and must not be deployed. The Worker config contains only the D1 `DB`, R2 `FILES`, and static `ASSETS` bindings. See [DEPLOY.md](./DEPLOY.md) for user-run provisioning and deployment commands.
 
-API requests are same-origin only; no CORS is configured. Any future cookie helper must continue to enforce `__Host-` host-only cookies. The API and static asset CSP allow the app's PDF.js worker (`worker-src 'self' blob:`); Google Fonts are permitted only from `fonts.googleapis.com` for stylesheets and `fonts.gstatic.com` for font files. No other external connections are permitted by the CSP.
+API requests are same-origin only; no CORS is configured. The Vite development server proxies `/api` to the local Worker on port 8787. Use `npm run dev:all` for the web app and Worker, and `npm run db:migrate:local` to prepare local D1. Only the admin can log in until B2 creates teacher and student accounts; their screens still use mock data. See [DEPLOY.md](./DEPLOY.md) for local setup and user-run production commands.
+
+The static and API CSP allow the PDF.js worker (`worker-src 'self' blob:`) and currently permit Google Fonts via `fonts.googleapis.com` and `fonts.gstatic.com` in addition to self. This is a compatibility exception to the original self-only font policy; tightening it will require checking the current font imports and may affect typography. Do not broaden CSP without reporting the compatibility issue.

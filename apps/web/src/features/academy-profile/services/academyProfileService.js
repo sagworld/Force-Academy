@@ -1,32 +1,31 @@
-import { createCollectionService } from "../../../shared/storage/collectionStore.js";
+import { apiClient } from "../../../services/apiClient.js";
 import { academyProfileMapper } from "../mappers/academyProfileMapper.js";
 
-function selectProfilesForUser(user, data) {
-  const allowedRoles = ["public", "admin", "teacher", "student"];
-  return allowedRoles.includes(user?.role) && Array.isArray(data.profile) ? data.profile : [];
+export const USE_MOCK = false;
+
+export async function getAcademyProfilesForUser(user) {
+  if (!user) return [];
+  const response = await apiClient.get("academy-profile");
+  const profile = response?.data ?? response;
+  return profile ? [academyProfileMapper.fromApi(profile)] : [];
 }
 
-export const USE_MOCK = true;
-export const academyProfileService = createCollectionService("profile", selectProfilesForUser, {
-  mapper: academyProfileMapper,
-  useMock: USE_MOCK,
-  endpoint: "academy-profile",
-});
-export async function getAcademyProfilesForUser(user) {
-  return user ? academyProfileService.getForUser(user) : [];
-}
 export async function getAcademyProfiles(user) {
-  return academyProfileService.getAll(user);
+  return getAcademyProfilesForUser(user);
 }
-export async function getAcademyProfileById(id, options) {
-  return academyProfileService.getById(id, options);
+
+export async function getAcademyProfileById(_id, { user } = {}) {
+  return (await getAcademyProfilesForUser(user))[0] ?? null;
 }
-export async function createAcademyProfile(record) {
-  return academyProfileService.create(record);
-}
-export async function updateAcademyProfile(id, record) {
-  return academyProfileService.update(id, record);
-}
-export async function deleteAcademyProfile(id) {
-  return academyProfileService.remove(id);
+
+export async function updateAcademyProfile(_id, record) {
+  const body = {
+    name: record.name,
+    subtitle: record.subtitle,
+    address: record.address,
+    phone: record.phone,
+    email: record.email,
+  };
+  const response = await apiClient.put("academy-profile", body);
+  return response?.data ?? response;
 }

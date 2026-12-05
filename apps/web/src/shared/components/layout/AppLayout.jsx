@@ -71,8 +71,8 @@ export default function AppLayout() {
     return () => document.body.classList.remove("mobile-ui-open");
   }, [sidebarOpen, mobileSearchOpen]);
 
-  async function handlePasswordChange(role, username, currentPassword, nextPassword) {
-    const changed = await changePassword(role, username, currentPassword, nextPassword);
+  async function handlePasswordChange(currentPassword, nextPassword) {
+    const changed = await changePassword(currentPassword, nextPassword);
     if (changed) setToast(t("Password changed successfully."));
     return changed;
   }

@@ -41,7 +41,6 @@ export function DataPage({
     Notes: ["All records", "Published", "Draft"],
     Examinations: ["All records", "Upcoming", "Completed"],
     "Results & Rankings": ["All records", "Excellent", "Good"],
-    "Academy Profile": ["All records", "Verified"],
   }[page] || ["All records"];
   const filtered = serverSide ? records : records.filter((row) => {
     const matchSearch = Object.entries(row).some(([key, value]) => key !== "logo" && key !== "attachment" && String(value).toLowerCase().includes(search.toLowerCase()))
@@ -71,10 +70,10 @@ export function DataPage({
     }
     return translate(locale, row[key] ?? "—");
   }
-  const actionLabel = page === "Notice Board" ? "Add notice" : page === "Timetable" ? "Add schedule" : page === "Class Attendance" ? "Mark attendance" : page === "Fees & Payments" ? "Record payment" : page === "Examinations" ? "Create exam" : page === "Results & Rankings" ? "Export results" : page === "Academy Profile" ? "Edit profile" : page === "Notes" ? "Add note" : page === "Ground Management" ? "Add facility" : page === "Batches & Classes" ? "Create batch" : page === "Teachers & Trainers" ? "Add trainer" : page === "Admissions" ? "New application" : "Add student";
+  const actionLabel = page === "Notice Board" ? "Add notice" : page === "Timetable" ? "Add schedule" : page === "Class Attendance" ? "Mark attendance" : page === "Fees & Payments" ? "Record payment" : page === "Examinations" ? "Create exam" : page === "Results & Rankings" ? "Export results" : page === "Notes" ? "Add note" : page === "Ground Management" ? "Add facility" : page === "Batches & Classes" ? "Create batch" : page === "Teachers & Trainers" ? "Add trainer" : page === "Admissions" ? "New application" : "Add student";
   return (
     <div className="data-page">
-      <div className="page-intro"><div><h1>{t(headings[page]?.[0] || page)}</h1></div>{page !== "Students" && <button className="button button-dark" onClick={() => page === "Results & Rankings" ? onExport() : page === "Academy Profile" && records[0] ? onEdit(records[0]) : onAdd()}><Plus size={16} />{t(actionLabel)}</button>}</div>
+      <div className="page-intro"><div><h1>{t(headings[page]?.[0] || page)}</h1></div>{page !== "Students" && <button className="button button-dark" onClick={() => page === "Results & Rankings" ? onExport() : onAdd()}><Plus size={16} />{t(actionLabel)}</button>}</div>
       {page === "Admissions" && <div className="admission-summary"><div className="summary-icon"><UserPlus size={19} /></div><div><b>{t("3 applications need review")}</b><span>{t("Review new cadet applications to keep enrolments moving.")}</span></div><button onClick={() => setFilter("New")}>{t("Review applications")} <ArrowRight size={14} /></button></div>}
       {page === "Class Attendance" && <div className="attendance-banner"><div className="attendance-banner-icon"><ClipboardCheck size={19} /></div><div><b>{t("Today’s attendance · 03 December")}</b><span>{t("73 of 79 cadets present across 3 batches")}</span></div><button className="button button-outline" onClick={() => onAction("attendance")}>{t("Take attendance")}</button></div>}
       {page === "Notice Board" ? <section className="notice-board-admin">

@@ -1,24 +1,22 @@
 # Authentication and files
 
-## Current mock authentication
+## Live authentication and profile
 
-- Login choices are admin, teacher, and student.
-- Admin uses `admin@veeracademy.in`; mock password is the stored password or fallback `Admin@123`.
-- Teacher username is matched case-insensitively to trainer name; default password is a saved password or trainer name.
-- Student username is matched case-insensitively to PRN; default password is a saved password or PRN.
-- The signed-in user is stored in localStorage under `veer-academy-user` and hydrated asynchronously by `AuthProvider`. Logout clears the user and API token key.
-- Changed passwords are stored in the mock data localStorage as plaintext (`accounts.adminPassword`, `trainers[].password`, or `students[].password`). Password change validates minimum length 6 and confirmation match in the UI.
-- Client route/service filters are not authorization boundaries. No production token issuance, expiry, refresh, revocation, hashing, reset flow, or server permission check exists.
-
-## Backend auth contract needed
-
-Login should accept role plus username/password (or a canonical account identifier) and return a normalized user DTO plus access token and expiry/refresh strategy. The backend must identify user IDs, enforce roles/scopes for every request, hash passwords, rate-limit authentication, support secure password reset/change, audit relevant changes, and decide whether to retain role selection from the client. Do not rely on client-provided role as authority.
+- The login page loads public academy branding from `GET /api/v1/public/branding`; it displays only the academy name and subtitle and falls back to “Academy Portal” if the request fails.
+- Login uses one username/email/PRN field and posts `{ identifier, password }` to `POST /api/v1/auth/login`. The server determines the role.
+- The browser uses the host-only `__Host-vasid` HttpOnly, Secure, SameSite=Lax cookie. Requests use same-origin credentials; there is no bearer token or persisted auth user.
+- On startup the app checks `GET /api/v1/auth/me`. Logout, password change, and the forced `/change-password` screen use the corresponding `/auth` endpoints. Auth responses are not cached.
+- Passwords must be 8–128 characters; a new password must differ from the current password. A forced change is required when the server returns `mustChangePassword`.
+- The academy profile page reads and updates only name, subtitle, address, phone, and email. Only admins can edit. Logo upload is disabled (“Available soon”); logo and QR fields are not editable.
+- Only the admin can currently log in. Teacher and student accounts are created in B2; their screens continue to use mock data and cannot be reached with real accounts yet.
+- Other feature services remain mock-backed. A one-time localStorage cleanup removes legacy plaintext password fields and old persisted user/token entries; future mock-store writes also strip password fields.
+- Client route guards and role filtering are UX controls, not security boundaries. The Worker enforces authentication, authorization, password-change gating, and Origin checks.
 
 ## Files and binary data currently handled
 
 | File/data | Current storage/handling | Current validation |
 |---|---|---|
-| Academy logo | Read as data URL and stored in profile/localStorage-backed data | PNG/JPEG/GIF/WEBP; <= 1 MiB |
+| Academy logo | Upload is disabled in the frontend; API file fields are not editable | Not implemented |
 | Exam/question attachment | Read as data URL and stored in examination record/localStorage | PDF/TXT/MD/DOC/DOCX; non-empty; <= 1 MiB |
 | Note attachment | `File`/Blob stored in IndexedDB database `veer-academy-notes`, object store `files`; metadata/ID is stored with note | PDF/TXT/MD/DOC/DOCX; <= 1 GiB |
 | Payment QR | Read as data URL and stored in localStorage-backed data | PNG/JPEG/WEBP; <= 1 MiB |

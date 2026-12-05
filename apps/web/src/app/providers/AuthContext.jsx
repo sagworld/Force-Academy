@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import {
+  authenticate,
   changePassword as changePasswordService,
-  clearPersistedUser,
-  getPersistedUser,
-  persistUser,
+  getCurrentUser,
+  logout as logoutService,
 } from "../../features/auth/index.js";
 
 const AuthContext = createContext(null);
@@ -15,12 +15,12 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let active = true;
-    getPersistedUser()
-      .then((persistedUser) => {
-        if (active) setUser(persistedUser);
+    getCurrentUser()
+      .then((currentUser) => {
+        if (active) setUser(currentUser);
       })
       .catch((error) => {
-        console.error("Could not restore the user session.", error);
+        console.error("Could not check the current session.", error);
         if (active) setUser(null);
       })
       .finally(() => {
@@ -31,23 +31,41 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  async function loginUser(nextUser) {
-    await persistUser(nextUser);
+  useEffect(() => {
+    const clearSession = () => setUser(null);
+    window.addEventListener("auth:session-expired", clearSession);
+    return () => window.removeEventListener("auth:session-expired", clearSession);
+  }, []);
+
+  async function loginUser(identifier, password) {
+    const nextUser = await authenticate(identifier, password);
     setUser(nextUser);
+    return nextUser;
   }
 
   async function logoutUser() {
-    setUser(null);
-    await clearPersistedUser();
+    try {
+      await logoutService();
+    } finally {
+      setUser(null);
+    }
   }
 
-  function changePassword(role, username, currentPassword, nextPassword) {
-    return changePasswordService(role, username, currentPassword, nextPassword);
+  async function changePassword(currentPassword, newPassword) {
+    const refreshedUser = await changePasswordService(currentPassword, newPassword);
+    if (refreshedUser) setUser(refreshedUser);
+    return Boolean(refreshedUser);
+  }
+
+  async function refreshUser() {
+    const currentUser = await getCurrentUser();
+    setUser(currentUser);
+    return currentUser;
   }
 
   return (
     <AuthContext.Provider value={{
-      user, authLoading, loginUser, logoutUser, changePassword,
+      user, authLoading, loginUser, logoutUser, changePassword, refreshUser,
       passwordModalOpen, setPasswordModalOpen,
     }}>
       {children}

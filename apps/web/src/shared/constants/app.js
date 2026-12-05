@@ -83,7 +83,6 @@ export const columnDefinitions = {
   Notes: [["name", "Notes title"], ["subject", "Subject"], ["attachment", "Attachment"], ["status", "Status"]],
   Examinations: [["name", "Examination"], ["subject", "Subject"], ["date", "Date & time"], ["duration", "Duration"], ["students", "Candidates"], ["status", "Status"]],
   "Results & Rankings": [["name", "Student"], ["score", "Score"], ["percentile", "Percentile"], ["batch", "Batch"], ["status", "Performance"]],
-  "Academy Profile": [["name", "Academy"], ["subtitle", "Motto"], ["address", "Address"], ["phone", "Contact"], ["email", "Email"], ["status", "Status"]],
 };
 
 export const headings = {
@@ -99,5 +98,4 @@ export const headings = {
   Notes: ["Notes", ""],
   Examinations: ["Examinations", ""],
   "Results & Rankings": ["Results & rankings", ""],
-  "Academy Profile": ["Academy profile", ""],
 };

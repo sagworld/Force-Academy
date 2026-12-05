@@ -13,7 +13,6 @@ export function RecordModal({ page, record, students = [], batches = [], trainer
   const courseOptions = [...new Set(batches.map((batch) => batch.course).filter(Boolean))];
   const [selectedCourse, setSelectedCourse] = useState(record?.course || courseOptions[0] || "");
   const [selectedBatch, setSelectedBatch] = useState(record?.batch || batches.find((batch) => batch.course === (record?.course || courseOptions[0]))?.name || "");
-  const [logo, setLogo] = useState(record?.logo || "");
   const [attachment, setAttachment] = useState(record?.attachment || null);
   const [automaticPrn, setAutomaticPrn] = useState(record?.prn || suggestedPrn || "");
   const [noteFile, setNoteFile] = useState(null);
@@ -36,7 +35,6 @@ export function RecordModal({ page, record, students = [], batches = [], trainer
       Notes: [["name", "Notes title"], ["subject", "Subject"], ["status", "Status"]],
       Examinations: [["name", "Examination name"], ["subject", "Subject"], ["date", "Date and time"], ["duration", "Duration"], ["students", "Candidates"], ["status", "Status"]],
       "Results & Rankings": [["name", "Student name"], ["score", "Score"], ["percentile", "Percentile"], ["batch", "Batch"], ["status", "Performance"]],
-      "Academy Profile": [["name", "Academy name"], ["subtitle", "Academy motto"], ["address", "Address"], ["phone", "Contact number"], ["email", "Email"], ["status", "Verification"]],
     };
     return defaults[page] || [];
   }, [page]);
@@ -91,7 +89,6 @@ export function RecordModal({ page, record, students = [], batches = [], trainer
     }
     if (page === "Notes") updated.attachment = attachment;
     if (page === "Notes" && noteFile) updated.noteFile = noteFile;
-    if (page === "Academy Profile") updated.logo = logo;
     if (!record) {
       updated.id = `${page.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`;
       updated.initials = name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase();
@@ -117,27 +114,6 @@ export function RecordModal({ page, record, students = [], batches = [], trainer
     const name = key === "name" ? event.currentTarget.value : nameInput?.value || "";
     const phone = key === "phone" ? event.currentTarget.value : phoneInput?.value || "";
     setAutomaticPrn(prnForRecord(prnRecords, { name, phone }));
-  }
-  function readLogo(event) {
-    const file = event.currentTarget.files?.[0];
-    if (!file) return;
-    const supportedTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-    if (!supportedTypes.includes(file.type) || file.size > 1024 * 1024) {
-      setFormError(t("Logo must be a PNG, JPEG, GIF, or WEBP image under 1 MB."));
-      event.currentTarget.value = "";
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== "string") {
-        setFormError(t("Could not read the logo image."));
-        return;
-      }
-      setLogo(reader.result);
-      setFormError("");
-    };
-    reader.onerror = () => setFormError(t("Could not read the logo image."));
-    reader.readAsDataURL(file);
   }
   function readQuestionAttachment(event) {
     const file = event.currentTarget.files?.[0];
@@ -195,7 +171,6 @@ export function RecordModal({ page, record, students = [], batches = [], trainer
     Notes: ["Published", "Draft"],
     Examinations: ["Upcoming", "Completed"],
     "Results & Rankings": ["Excellent", "Good"],
-    "Academy Profile": ["Verified"],
   }[page] || ["Active"];
   const defaultStatus = {
     "Notice Board": "Published",
@@ -210,7 +185,6 @@ export function RecordModal({ page, record, students = [], batches = [], trainer
     Notes: "Published",
     Examinations: "Upcoming",
     "Results & Rankings": "Good",
-    "Academy Profile": "Verified",
   }[page] || "Active";
   return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><form className={`record-modal ${page === "Notice Board" ? "notice-record-modal" : ""}`} onSubmit={submit}>
     <div className="modal-heading"><div><span className="modal-kicker">{t(page === "Notice Board" ? (record ? "EDIT NOTICE" : "NEW NOTICE") : (record ? "UPDATE RECORD" : "NEW RECORD"))}</span><h2>{t(page === "Notice Board" ? (record ? "Edit notice" : "Add notice") : `${record ? "Edit" : "Add"} ${entity}`)}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label={t("Close dialog")}><X size={19} /></button></div>
@@ -242,11 +216,6 @@ export function RecordModal({ page, record, students = [], batches = [], trainer
                                                 : page === "Students" && key === "attendance" ? <input name={key} value={record?.attendance || "0%"} readOnly />
                                       : <input name={key} type={["Admissions", "Students"].includes(page) && ["phone", "parentPhone"].includes(key) ? "tel" : "text"} inputMode={["Admissions", "Students"].includes(page) && ["phone", "parentPhone"].includes(key) ? "numeric" : undefined} pattern={["Admissions", "Students"].includes(page) && ["phone", "parentPhone"].includes(key) ? "[0-9]{10}" : undefined} maxLength={["Admissions", "Students"].includes(page) && ["phone", "parentPhone"].includes(key) ? 10 : undefined} defaultValue={record?.[key] || ""} placeholder={["Admissions", "Students"].includes(page) && ["phone", "parentPhone"].includes(key) ? "10 digit mobile number" : `${t("Enter")} ${t(label).toLowerCase()}`} onChange={!record && ["Admissions", "Students"].includes(page) && ["name", "phone"].includes(key) ? (event) => updateAutomaticPrn(event, key) : ["Admissions", "Students"].includes(page) && ["phone", "parentPhone"].includes(key) ? (event) => { event.currentTarget.value = event.currentTarget.value.replace(/\D/g, "").slice(0, 10); } : undefined} required={key === "name" || (["Admissions", "Students"].includes(page) && key === "phone") || (page === "Admissions" && key === "parentPhone") || (page === "Timetable" && key !== "trainer")} />}
     </label>)}</div>
-    {page === "Academy Profile" && <div className="academy-logo-editor">
-      <label className="field-label">{t("Upload logo")}<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={readLogo} /></label>
-      {logo && <div className="academy-logo-preview"><img src={logo} alt={`${t("Academy logo")} preview`} /><button type="button" className="button button-outline" onClick={() => { setLogo(""); setFormError(""); }}>{t("Remove logo")}</button></div>}
-      {formError && <div className="form-error" role="alert">{formError}</div>}
-    </div>}
     {page === "Notes" && <div className="question-attachment-editor">
       <label className="field-label">{t(page === "Notes" ? "Upload notes file" : "Attach PDF or notes")}<input type="file" accept=".pdf,.txt,.md,.doc,.docx,application/pdf,text/plain,text/markdown,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={readQuestionAttachment} /></label>
       {page === "Notes"

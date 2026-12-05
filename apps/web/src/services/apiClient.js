@@ -1,27 +1,32 @@
-const baseUrl = import.meta.env.VITE_API_BASE_URL || "";
+function apiUrl(path) {
+  const normalizedPath = String(path).replace(/^\/+/, "");
+  const versionedPath = normalizedPath.startsWith("api/v1/")
+    ? normalizedPath
+    : `api/v1/${normalizedPath}`;
+  return `/${versionedPath}`;
+}
+
+function dispatchClientEvent(name, detail) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(name, { detail }));
+  }
+}
 
 export class ApiError extends Error {
-  constructor(message, { status = 0, code = "API_ERROR", details = null } = {}) {
+  constructor(message, { status = 0, code = "API_ERROR", details = null, retryable = false } = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.retryable = retryable;
   }
 }
 
-function authHeader() {
-  if (typeof localStorage === "undefined") return {};
-  const token = localStorage.getItem("veer-academy-token");
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
 async function request(path, options = {}) {
-  const url = `${baseUrl.replace(/\/+$/, "")}/${String(path).replace(/^\/+/, "")}`;
-  const { responseType, ...requestOptions } = options;
+  const { responseType, handleAuthErrors = true, ...requestOptions } = options;
   const headers = new Headers(options.headers || {});
   headers.set("Accept", "application/json");
-  Object.entries(authHeader()).forEach(([name, value]) => headers.set(name, value));
 
   let body = options.body;
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
@@ -33,11 +38,17 @@ async function request(path, options = {}) {
 
   let response;
   try {
-    response = await fetch(url, { ...requestOptions, headers, body });
+    response = await fetch(apiUrl(path), {
+      ...requestOptions,
+      credentials: "same-origin",
+      headers,
+      body,
+    });
   } catch (error) {
-    throw new ApiError(error instanceof Error ? error.message : "Network request failed.", {
+    throw new ApiError("Unable to reach the service. Please try again.", {
       code: "NETWORK_ERROR",
       details: error,
+      retryable: true,
     });
   }
 
@@ -59,14 +70,29 @@ async function request(path, options = {}) {
   }
 
   if (!response.ok) {
-    const message = typeof data === "object" && data
-      ? data.message || data.error
-      : data;
-    throw new ApiError(message || `Request failed with status ${response.status}.`, {
-      status: response.status,
-      code: typeof data === "object" && data ? data.code || "HTTP_ERROR" : "HTTP_ERROR",
-      details: data,
-    });
+    const code = typeof data === "object" && data ? data.code || "HTTP_ERROR" : "HTTP_ERROR";
+    const details = typeof data === "object" && data ? data.details ?? null : null;
+    let message = typeof data === "object" && data ? data.message || data.error : data;
+    const retryable = response.status === 429 || response.status >= 500;
+
+    if (response.status === 401 && handleAuthErrors) {
+      dispatchClientEvent("auth:session-expired");
+    }
+    if (response.status === 403 && details?.reason === "PASSWORD_CHANGE_REQUIRED") {
+      dispatchClientEvent("auth:password-change-required");
+    }
+    if (response.status === 429) {
+      message = "Too many requests. Please wait a moment and try again.";
+    } else if (response.status >= 500) {
+      message = "The service is temporarily unavailable. Please try again.";
+    }
+
+    throw new ApiError(
+      typeof message === "string" && message
+        ? message
+        : `Request failed with status ${response.status}.`,
+      { status: response.status, code, details, retryable },
+    );
   }
   return data;
 }

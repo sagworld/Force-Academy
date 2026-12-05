@@ -1,6 +1,6 @@
 # API contract draft
 
-This is inferred from current service calls and mappers, not a deployed backend specification. Collection requests use the configured `VITE_API_BASE_URL`, JSON by default, and `Authorization: Bearer <token>` when a token exists. Role authorization must be enforced by the server.
+The authentication and academy-profile rows below describe the live B1b API used by the frontend. Requests are same-origin under `/api/v1`, use `credentials: "same-origin"` and the host-only `__Host-vasid` cookie; there is no bearer token or API base URL configuration. The remaining collection endpoints are future drafts and still use mock services in the frontend.
 
 ## Shared collection contract
 
@@ -8,11 +8,15 @@ List calls accept `search`, `filter`, `filters` (serialized JSON), `page`, `page
 
 | Feature | Method and path | Request / response / access |
 |---|---|---|
-| Auth | `POST /auth/login` | Body `{role, username, password}`; response should contain `{user, token}`. Public. |
-| Auth | `POST /auth/change-password` | Body `{role, username, currentPassword, nextPassword}`; return success. Authenticated owner/admin policy to define. |
+| Auth | `POST /auth/login` | Body `{identifier, password}`; server determines role and sets the session cookie. Public. |
+| Auth | `GET /auth/me` | Current user `{id, role, name, studentId?, trainerId?, mustChangePassword}`. Signed in. |
+| Auth | `POST /auth/logout` | Deletes current session and clears cookie. Signed in. |
+| Auth | `POST /auth/change-password` | Body `{currentPassword, newPassword}`; deletes the user's other sessions. Signed in. |
+| Users | `POST /users/:id/reset-password` | Admin-only; returns a one-time `temporaryPassword`. |
+| Branding | `GET /public/branding` | Public `{name, subtitle}` only. |
 | Dashboard | `GET /dashboard` | Response dashboard DTO; admin/teacher/student scope based on token. Current mock dashboard composes feature reads instead. |
 | Notices | `GET /notices[?query]`, `GET /notices/:id`, `POST /notices`, `PUT /notices/:id`, `DELETE /notices/:id` | Notice DTO; reads for signed-in roles, writes admin-only. Student list must return published notices. |
-| Academy profile | `GET /academy-profile[?query]`, `GET /academy-profile/:id`, `POST /academy-profile`, `PUT /academy-profile/:id`, `DELETE /academy-profile/:id` | Profile DTO; public login branding read, admin writes. |
+| Academy profile | `GET /academy-profile`, `PUT /academy-profile` | Signed-in read; admin-only write of `{name, subtitle, address, phone, email}`. File fields are not editable. |
 | Students | `GET /students[?query]`, `GET /students/:id`, `POST /students`, `PUT /students/:id`, `DELETE /students/:id` | Student DTO; admins all, teachers assigned batches, students only self. |
 | Admissions | `GET /admissions[?query]`, `GET /admissions/:id`, `POST /admissions`, `PUT /admissions/:id`, `DELETE /admissions/:id` | Admission DTO; admin only. Approval is frontend workflow today and must become an atomic backend operation. |
 | Batches | `GET /batches[?query]`, `GET /batches/:id`, `POST /batches`, `PUT /batches/:id`, `DELETE /batches/:id` | Batch DTO; admin all, teacher assigned, student enrolled. |

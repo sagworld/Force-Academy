@@ -1,7 +1,4 @@
 {
-  "accounts": {
-    "adminPassword": "[REDACTED: mock credential]"
-  },
   "notices": [
     {
       "id": "NTC-001",
@@ -523,8 +520,7 @@
       "subtitle": "Training the next generation of India's finest",
       "address": "Sample Road, Pune, Maharashtra",
       "phone": "+1 555-0199",
-      "email": "academy@example.invalid",
-      "status": "Verified"
+      "email": "academy@example.invalid"
     }
   ]
 }

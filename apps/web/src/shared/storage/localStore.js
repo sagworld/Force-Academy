@@ -1,7 +1,29 @@
 import { initialData } from "./mockData.js";
+import { removePlaintextPasswordFields } from "./privacy.js";
 import { normalizePrns } from "../utils/prnUtils.js";
 const subscribers = new Set();
 let dataSnapshot;
+const privacyCleanupKey = "veer-academy-plaintext-password-cleanup-v1";
+
+function cleanupLegacyCredentials() {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.removeItem("veer-academy-user");
+    localStorage.removeItem("veer-academy-token");
+    if (localStorage.getItem(privacyCleanupKey) !== "done") {
+      const saved = localStorage.getItem("veer-academy-data");
+      if (saved) {
+        const cleaned = removePlaintextPasswordFields(JSON.parse(saved));
+        localStorage.setItem("veer-academy-data", JSON.stringify(cleaned));
+      }
+      localStorage.setItem(privacyCleanupKey, "done");
+    }
+  } catch (error) {
+    console.error("Could not remove legacy plaintext credentials from local storage.", error);
+  }
+}
+
+cleanupLegacyCredentials();
 
 function notifySubscribers() {
   subscribers.forEach((subscriber) => subscriber());
@@ -54,8 +76,9 @@ export function removeStoredValue(key) {
 }
 
 export function writeData(data) {
-  setStoredValue("veer-academy-data", JSON.stringify(data));
-  dataSnapshot = data;
+  const safeData = removePlaintextPasswordFields(data);
+  setStoredValue("veer-academy-data", JSON.stringify(safeData));
+  dataSnapshot = safeData;
   notifySubscribers();
 }
 

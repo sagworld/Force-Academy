@@ -1,8 +1,33 @@
-import useCollection from "../../../shared/hooks/useCollection.js";
-import { academyProfileService } from "../services/academyProfileService.js";
+import { useCallback, useEffect, useState } from "react";
+import { getAcademyProfilesForUser } from "../services/academyProfileService.js";
 
-const publicProfileUser = { role: "public" };
+export default function useAcademyProfile(user) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(Boolean(user));
+  const [error, setError] = useState(null);
 
-export default function useAcademyProfile(user = publicProfileUser) {
-  return useCollection(academyProfileService, user);
+  const refresh = useCallback(async () => {
+    if (!user) {
+      setData([]);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      setData(await getAcademyProfilesForUser(user));
+    } catch (caughtError) {
+      setError(caughtError);
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.id, user?.role]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  return { data, loading, error, refresh };
 }

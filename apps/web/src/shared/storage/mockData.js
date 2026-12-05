@@ -2,7 +2,6 @@ import { localDateKey } from "../utils/date.js";
 export const sampleGroundDate = localDateKey(new Date());
 
 export const initialData = {
-  accounts: { adminPassword: "Admin@123" },
   notices: [
     { id: "NTC-001", name: "Ground practice at 5:00 PM", description: "All cadets must report at the Main Parade Ground with sports shoes.", date: "04 Dec 2026", audience: "All students", status: "Published" },
     { id: "NTC-002", name: "Weekly mock test", description: "Weekly Mock Test 08 will begin at 10:00 AM. Carry your hall ticket.", date: "06 Dec 2026", audience: "All batches", status: "Published" },
@@ -79,6 +78,6 @@ export const initialData = {
     { id: "RK-03", name: "Aarav Patil", initials: "AP", color: "sage", score: "88 / 100", percentile: "93.2%", batch: "Alpha Morning", status: "Good" },
   ],
   profile: [
-    { id: "PR-01", name: "Veer Defence Academy", subtitle: "Training the next generation of India's finest", address: "Shivaji Nagar, Pune, Maharashtra 411005", phone: "+91 20 4123 4567", email: "hello@veeracademy.in", status: "Verified" },
+    { id: 1, name: "Veer Defence Academy", subtitle: "Training the next generation of India's finest", address: "Shivaji Nagar, Pune, Maharashtra 411005", phone: "+91 20 4123 4567", email: "hello@veeracademy.in" },
   ],
 };

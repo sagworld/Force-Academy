@@ -13,6 +13,46 @@ Workers Free allows 10 ms CPU per request and 50 D1 queries per request. Free-pl
 
 The GitHub workflow validates pull requests. Production deployment is manual only: trigger `workflow_dispatch` and set `confirm_production` to `true`. Configure `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as protected `production` environment secrets for that job. Nothing deploys automatically.
 
+## Local development
+
+Install dependencies and copy the local-only vars template. Replace `PEPPER` with a private local value; do not reuse the production pepper.
+
+**Bash:**
+
+```bash
+npm ci
+if [ ! -e apps/api/.dev.vars ]; then cp apps/api/.dev.vars.example apps/api/.dev.vars; fi
+# Edit apps/api/.dev.vars and replace PEPPER with a local-only value.
+npm run db:migrate:local
+PEPPER="$(sed -n 's/^PEPPER=//p' apps/api/.dev.vars)"
+export PEPPER
+npm run admin:local -- --login-id local-admin --name "Local Administrator" --generate-password
+unset PEPPER
+npx wrangler d1 execute veer-academy-db-prod --local --file=create-admin.sql --config apps/api/wrangler.jsonc --env production
+rm -- create-admin.sql
+npm run dev:all
+```
+
+**PowerShell:**
+
+```powershell
+npm ci
+if (-not (Test-Path apps/api/.dev.vars)) { Copy-Item apps/api/.dev.vars.example apps/api/.dev.vars }
+# Edit apps/api/.dev.vars and replace PEPPER with a local-only value.
+npm run db:migrate:local
+$pepperLine = Get-Content apps/api/.dev.vars | Where-Object { $_ -match '^PEPPER=' } | Select-Object -First 1
+$env:PEPPER = $pepperLine.Substring('PEPPER='.Length)
+npm run admin:local -- --login-id local-admin --name "Local Administrator" --generate-password
+if ($LASTEXITCODE -ne 0) { throw "Local admin bootstrap failed" }
+Remove-Item Env:\PEPPER
+npx wrangler d1 execute veer-academy-db-prod --local --file=create-admin.sql --config apps/api/wrangler.jsonc --env production
+if ($LASTEXITCODE -ne 0) { throw "Local D1 admin insert failed" }
+Remove-Item -LiteralPath .\create-admin.sql
+npm run dev:all
+```
+
+The bootstrap command prints its generated temporary password once. `npm run dev:all` starts Vite on port 5173 and a local-only Worker on port 8787; Vite proxies `/api` to that Worker. `npm run dev:api` runs only the local Worker after building the web app. Every Wrangler invocation above is pinned to the production config/environment but uses `--local`; it does not deploy or access remote resources.
+
 ## One-time production setup
 
 1. Install dependencies from the repository root:

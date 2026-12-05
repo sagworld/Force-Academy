@@ -1,5 +1,7 @@
+import { removePlaintextPasswordFields } from "../storage/privacy.js";
+
 function copyRecord(record) {
-  return record && typeof record === "object" ? { ...record } : record;
+  return record && typeof record === "object" ? removePlaintextPasswordFields(record) : record;
 }
 
 export function createRecordMapper() {

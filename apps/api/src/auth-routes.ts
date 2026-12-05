@@ -56,7 +56,7 @@ const updateProfileSchema = z
     address: z.string().trim().max(500),
     phone: z.string().trim().max(40),
     email: z.string().trim().max(254).email(),
-    settings: profileSettingsSchema,
+    settings: profileSettingsSchema.optional(),
   })
   .strict();
 
@@ -389,8 +389,8 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
     const body = await parseBody(context, updateProfileSchema);
     const actor = authenticatedUser(context);
     const currentProfile = await context.env.DB.prepare(
-      "SELECT id FROM academy_profile WHERE id = 1",
-    ).first<{ id: number }>();
+      "SELECT id, settings FROM academy_profile WHERE id = 1",
+    ).first<{ id: number; settings: string }>();
     if (!currentProfile) throw new Error("Academy profile seed row is missing");
     const at = new Date().toISOString();
     await context.env.DB.batch([
@@ -404,7 +404,7 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
         body.address,
         body.phone,
         body.email,
-        JSON.stringify(body.settings),
+        body.settings ? JSON.stringify(body.settings) : currentProfile.settings,
         at,
       ),
       auditInsertStatement(context.env.DB, {

@@ -437,6 +437,24 @@ describe("B1b authentication and academy profile", () => {
         settings: body.settings,
       },
     });
+    const fieldsOnly = await apiRequest("/api/v1/academy-profile", {
+      role: "admin",
+      cookie: getFixtures().users.admin.cookie,
+    }, {
+      method: "PUT",
+      body: { ...body, name: "Fields-only update", settings: undefined },
+    });
+    expect(fieldsOnly.status).toBe(200);
+    const updatedProfile = await apiRequest("/api/v1/academy-profile", {
+      role: "admin",
+      cookie: getFixtures().users.admin.cookie,
+    });
+    await expect(updatedProfile.json()).resolves.toMatchObject({
+      data: {
+        name: "Fields-only update",
+        settings: body.settings,
+      },
+    });
     const invalid = await apiRequest("/api/v1/academy-profile", {
       role: "admin",
       cookie: getFixtures().users.admin.cookie,

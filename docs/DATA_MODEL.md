@@ -6,9 +6,8 @@ The app is JavaScript and has no runtime schema validator. The types below are i
 
 | Entity | Fields (type; required in initial seed unless marked optional) | Example |
 |---|---|---|
-| Account settings | `adminPassword: string` | `"Admin@123"` |
 | Notice | `id, name, description, date, audience, status: string` | `NTC-001`, `Published` |
-| Student | `id, name, initials, color, course, batch, status, attendance, phone: string`; `prn, email, parentPhone, password, photo: string` optional | `STU-2401`, batch `Alpha Morning` |
+| Student | `id, name, initials, color, course, batch, status, attendance, phone: string`; `prn, email, parentPhone, photo: string` optional | `STU-2401`, batch `Alpha Morning` |
 | Admission | `id, name, initials, color, course, date, status, phone: string`; `prn, batch, email, parentPhone, courseFee: string/number` optional | `ADM-1028`, `New` |
 | Batch | `id, name, course, trainer, schedule, students, status: string`; `feeAmount: string/number` optional | `BAT-01`, trainer `Vikram Singh` |
 | Timetable entry | `id, name, activityType, batch, day, startTime, endTime, location, trainer, status: string` | `TMT-001`, `Monday`, `06:00` |
@@ -19,12 +18,12 @@ The app is JavaScript and has no runtime schema validator. The types below are i
 | Payment | `id, name, description, amount, date, status: string`; `studentId, receiptNumber: string` and `pendingFees: number \| null` optional | `INV-0812`, amount `₹4,500`, `Paid` |
 | Student fee settings | Map of `studentId -> number \| string` | Initially empty |
 | Payment QR | `feeQrCode: string` | Initially empty data URL/string |
-| Trainer | `id, name, initials, color, role, specialization, batches, status: string`; `email, password: string` optional | `TR-01`, `On duty` |
+| Trainer | `id, name, initials, color, role, specialization, batches, status: string`; `email: string` optional | `TR-01`, `On duty` |
 | Note | `id, name, subject, status: string`; `attachment: {id,name,type,size} \| null`, dates/description optional | Initial collection empty |
 | Examination | `id, name, subject, date, students, duration, status: string`; `questionCount: number`, `questions: Question[]`, attachment optional | `EX-202`, `60 min`, Upcoming |
 | Question | `text: string`, `options: string[]`, `answer: string`; attachment `{name,type,size,data}` optional | Initial exam has three questions |
 | Result | `id, name, initials, color, score, percentile, batch, status: string`; `studentId, examinationId` optional | `RK-01`, `94 / 100`, `98.4%` |
-| Academy profile | `id, name, subtitle, address, phone, email, status: string`; `logo: string` optional | `PR-01`, Verified |
+| Academy profile | `id, name, subtitle, address, phone, email: string` | Singleton API record |
 
 Courses are labels embedded in student/batch/admission records; there is no Course entity or service. Dashboard metrics and check-in times are demo-only data, not persisted entities.
 
@@ -44,7 +43,6 @@ These are values found in the initial seed and UI options, not enforced schema e
 - Examination: `Upcoming`, `Completed`.
 - Result: `Excellent`, `Good`.
 - Timetable: `Scheduled`, `Cancelled`.
-- Academy profile: `Verified`.
 
 ## Derived and stored values
 

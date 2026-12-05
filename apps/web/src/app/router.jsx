@@ -1,12 +1,15 @@
-import { lazy, Suspense } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { lazy, Suspense, useEffect } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Check, X } from "lucide-react";
 import { useAuth } from "./providers/AuthContext.jsx";
+import { useUI } from "./providers/UIContext.jsx";
 import AuthLayout from "../shared/components/layout/AuthLayout.jsx";
 import AppLayout from "../shared/components/layout/AppLayout.jsx";
 import RoleRoute from "./routes/RoleRoute.jsx";
 import ProtectedRoute from "./routes/ProtectedRoute.jsx";
 
 const LoginPage = lazy(() => import("../features/auth/pages/LoginPage.jsx"));
+const ChangePasswordPage = lazy(() => import("../features/auth/pages/ChangePasswordPage.jsx"));
 const DashboardPage = lazy(() => import("../features/dashboard/pages/DashboardPage.jsx"));
 const NoticeBoardPage = lazy(() => import("../features/notices/pages/NoticeBoardPage.jsx"));
 const AcademyProfilePage = lazy(() => import("../features/academy-profile/pages/AcademyProfilePage.jsx"));
@@ -35,16 +38,60 @@ function LazyPage({ component: Component }) {
 function DashboardRedirect() {
   const { user } = useAuth();
   const location = useLocation();
-  return <Navigate to={user ? "/dashboard" : "/login"} replace state={{ from: location }} />;
+  if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
+  return <Navigate to={user.mustChangePassword ? "/change-password" : "/dashboard"} replace />;
+}
+
+function AuthEventBridge() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { toast, setToast } = useUI();
+  const { refreshUser } = useAuth();
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      if (location.pathname !== "/login") setToast("Session expired");
+      navigate("/login", { replace: true });
+    };
+    const handlePasswordChangeRequired = () => {
+      setToast("Please change your password to continue.");
+      refreshUser()
+        .catch((error) => console.error("Could not refresh the account session.", error))
+        .finally(() => navigate("/change-password", { replace: true }));
+    };
+
+    window.addEventListener("auth:session-expired", handleSessionExpired);
+    window.addEventListener("auth:password-change-required", handlePasswordChangeRequired);
+    return () => {
+      window.removeEventListener("auth:session-expired", handleSessionExpired);
+      window.removeEventListener("auth:password-change-required", handlePasswordChangeRequired);
+    };
+  }, [location.pathname, navigate, refreshUser, setToast]);
+
+  useEffect(() => {
+    if (location.pathname !== "/login" || !toast) return undefined;
+    const timer = window.setTimeout(() => setToast(""), 3200);
+    return () => window.clearTimeout(timer);
+  }, [location.pathname, setToast, toast]);
+
+  return location.pathname === "/login" && toast
+    ? <div className="toast-message" role="status">
+      <span className="toast-check"><Check size={14} /></span>
+      {toast}
+      <button onClick={() => setToast("")} aria-label="Dismiss notification"><X size={14} /></button>
+    </div>
+    : null;
 }
 
 export default function AppRouter() {
   return <BrowserRouter>
+    <AuthEventBridge />
     <Routes>
       <Route element={<AuthLayout />}>
         <Route path="/login" element={<LazyPage component={LoginPage} />} />
       </Route>
       <Route element={<ProtectedRoute />}>
+        <Route path="/change-password" element={<LazyPage component={ChangePasswordPage} />} />
         <Route element={<AppLayout />}>
           <Route index element={<DashboardRedirect />} />
           <Route path="dashboard" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={DashboardPage} /></RoleRoute>} />

@@ -5,4 +5,5 @@ dist/
 !.env.example
 *.local
 apps/api/.local.sqlite
+apps/api/.dev.vars
 create-admin.sql
