@@ -1,0 +1,79 @@
+{
+  // Hostnames are proposed and must be confirmed before production deployment.
+  "name": "veer-academy-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-03",
+  "observability": {
+    "enabled": true
+  },
+  "env": {
+    "staging": {
+      "name": "veer-academy-stg",
+      "routes": [
+        {
+          "pattern": "shauryaacademy-stg.primesolutions.app",
+          "custom_domain": true
+        }
+      ],
+      "vars": {
+        "APP_ENV": "staging",
+        "APP_ORIGIN": "https://shauryaacademy-stg.primesolutions.app",
+        "TIMEZONE": "Asia/Kolkata"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "veer-academy-db-stg",
+          "database_id": "REPLACE_AFTER_CREATE",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "FILES",
+          "bucket_name": "veer-academy-files-stg"
+        }
+      ],
+      "assets": {
+        "directory": "../web/dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*"]
+      }
+    },
+    "production": {
+      "name": "veer-academy-prod",
+      "routes": [
+        {
+          "pattern": "shauryaacademy.primesolutions.app",
+          "custom_domain": true
+        }
+      ],
+      "vars": {
+        "APP_ENV": "production",
+        "APP_ORIGIN": "https://shauryaacademy.primesolutions.app",
+        "TIMEZONE": "Asia/Kolkata"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "veer-academy-db-prod",
+          "database_id": "REPLACE_AFTER_CREATE",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "FILES",
+          "bucket_name": "veer-academy-files-prod"
+        }
+      ],
+      "assets": {
+        "directory": "../web/dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*"]
+      }
+    }
+  }
+}

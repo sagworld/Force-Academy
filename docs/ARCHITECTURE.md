@@ -3,7 +3,7 @@
 ## Structure
 
 ```text
-src/
+apps/web/src/
   app/                 App.jsx, router.jsx, AuthContext, UIContext, route guards
   features/<feature>/
     components/        Feature UI
@@ -22,7 +22,7 @@ src/
     utils/             Shared domain helpers
 ```
 
-`@/` aliases to `src/` in Vite and `jsconfig.json`. Tailwind and existing CSS remain in use. No CSS `@apply` was introduced.
+`@/` aliases to `apps/web/src/` in the Vite app's `jsconfig.json`. Tailwind and existing CSS remain in use. No CSS `@apply` was introduced.
 
 ## Routes: route -> page -> feature
 
@@ -46,13 +46,13 @@ src/
 | `/results` | `results/pages/ResultsPage` | admin, teacher, student |
 | `*` | shared `NotFoundPage` within AppLayout | authenticated |
 
-The central router is `src/app/router.jsx`. Route pages are lazy-loaded. Auth routes use `AuthLayout`; protected routes use `AppLayout` with sidebar/header and `<Outlet />`. `ProtectedRoute` waits for session hydration and redirects unauthenticated users to `/login`; `RoleRoute` redirects disallowed roles to `/dashboard`. Sidebar filtering uses the same role-page constants.
+The central router is `apps/web/src/app/router.jsx`. Route pages are lazy-loaded. Auth routes use `AuthLayout`; protected routes use `AppLayout` with sidebar/header and `<Outlet />`. `ProtectedRoute` waits for session hydration and redirects unauthenticated users to `/login`; `RoleRoute` redirects disallowed roles to `/dashboard`. Sidebar filtering uses the same role-page constants.
 
 ## Data flow and state
 
 Feature page → feature hook → async feature service → mapper → shared reactive mock storage (or API client when that feature's `USE_MOCK` is false). `useCollection` handles subscriptions, list query parameters, loading/error state, and create/update/remove actions. Feature services accept the current user for list and by-ID reads; mock selectors scope the result. In API mode, server-side authorization must enforce the same policy using the bearer token.
 
-`shared/storage/localStore.js` keeps a snapshot and synchronous `subscribe`/`getDataSnapshot` primitives required by `useSyncExternalStore`; mutations notify subscribers, including cross-tab `storage` events. Feature hooks consume service-provided subscription methods rather than importing storage. Auth and locale preference persistence also go through services.
+`apps/web/src/shared/storage/localStore.js` keeps a snapshot and synchronous `subscribe`/`getDataSnapshot` primitives required by `useSyncExternalStore`; mutations notify subscribers, including cross-tab `storage` events. Feature hooks consume service-provided subscription methods rather than importing storage. Auth and locale preference persistence also go through services.
 
 Auth and UI contexts hold the signed-in user, auth hydration, password-dialog state, locale, global search, sidebar/mobile-search state, and toast state. There is no state-management library.
 
@@ -67,12 +67,16 @@ Cross-feature code imports public `index.js` exports. The dashboard service comp
 
 ## Adding a feature
 
-1. Add `features/<name>/` with a mapper, async service, hook, components, and page.
+1. Add `apps/web/src/features/<name>/` with a mapper, async service, hook, components, and page.
 2. Keep storage/API access inside the service; expose service/hook/component contracts from `index.js`.
 3. Accept the current user on list/get-by-ID reads and scope mock results; enforce authorization in the future API.
-4. Add a lazy route and role guard in `app/router.jsx`; add role navigation and `pagePaths`/column metadata where relevant.
+4. Add a lazy route and role guard in `apps/web/src/app/router.jsx`; add role navigation and `pagePaths`/column metadata where relevant.
 5. Add focused docs for fields, endpoints, permissions, validations, and deletion behavior. Run `npm run build`.
 
 ## Deployment
 
-Set `VITE_API_BASE_URL` at build time for API mode. SPA hosting requires unknown paths to serve `index.html`; `public/_redirects` supplies the Netlify-style fallback and root `vercel.json` supplies the Vercel rewrite. Configure an equivalent fallback on other hosts. These files have not been verified against a deployed host.
+The React app is in `apps/web`; the Worker API and static asset configuration are in `apps/api`. Build the web workspace before local Worker development or deployment with `npm run build:web`. One Worker per environment serves the static build and the same-origin API below `/api/v1`. The asset binding uses the SPA fallback for non-API paths, while `/api/*` is routed to the Worker first. `apps/web/public/_headers` supplies the required static security headers.
+
+The proposed custom domains are `shauryaacademy.primesolutions.app` (production) and `shauryaacademy-stg.primesolutions.app` (staging); confirm both before deploying. The Worker config contains only the D1 `DB`, R2 `FILES`, and static `ASSETS` bindings. Production and staging use separate named D1 databases and R2 buckets. See [DEPLOY.md](./DEPLOY.md) for user-run provisioning and deployment commands.
+
+API requests are same-origin only; no CORS is configured. Any future cookie helper must continue to enforce `__Host-` host-only cookies. The API and static asset CSP allow the app's PDF.js worker (`worker-src 'self' blob:`); Google Fonts are permitted only from `fonts.googleapis.com` for stylesheets and `fonts.gstatic.com` for font files. No other external connections are permitted by the CSP.

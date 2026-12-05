@@ -3,24 +3,33 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+  "engines": {
+    "node": ">=22.12.0"
   },
-  "dependencies": {
-    "jspdf": "^4.2.1",
-    "lucide-react": "^0.468.0",
-    "mammoth": "^1.13.0",
-    "pdfjs-dist": "^6.5.438",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "react-router-dom": "^7.18.7",
-    "recharts": "^2.15.0"
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @veer-academy/web",
+    "build": "npm run build:web",
+    "preview": "npm run preview --workspace @veer-academy/web",
+    "dev:api": "npm run check:isolation && npm run build:web && wrangler dev --config apps/api/wrangler.jsonc --env staging",
+    "build:web": "npm run build --workspace @veer-academy/web",
+    "typecheck": "tsc --noEmit -p apps/api/tsconfig.json",
+    "test": "npm run build:web && vitest run",
+    "check:isolation": "node --experimental-strip-types scripts/check-isolation.ts",
+    "deploy:staging": "npm run check:isolation && npm run build:web && wrangler deploy --config apps/api/wrangler.jsonc --env staging"
   },
   "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.12.0",
+    "@cloudflare/workers-types": "5.20261203.1",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
+    "drizzle-kit": "0.31.11",
+    "typescript": "^5.9.3",
+    "vitest": "3.2.7",
+    "wrangler": "4.171.0",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "vite": "^6.0.7"
