@@ -1,5 +1,12 @@
 import { sql } from "drizzle-orm";
-import { check, integer, index, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+  check,
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 export const counters = sqliteTable("counters", {
   key: text("key").primaryKey(),
@@ -97,4 +104,166 @@ export const academyProfile = sqliteTable("academy_profile", {
 }, (table) => [
   check("academy_profile_id_check", sql`${table.id} = 1`),
   check("academy_profile_settings_json_check", sql`json_valid(${table.settings})`),
+]);
+
+export const courses = sqliteTable("courses", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  defaultFeePaise: integer("default_fee_paise"),
+  status: text("status", { enum: ["Active", "Inactive"] }).notNull().default("Active"),
+  archivedAt: text("archived_at"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("courses_status_check", sql`${table.status} IN ('Active', 'Inactive')`),
+  check("courses_default_fee_paise_check", sql`${table.defaultFeePaise} IS NULL OR ${table.defaultFeePaise} >= 0`),
+  uniqueIndex("courses_name_nocase_unique").on(sql`lower(${table.name})`),
+  index("courses_status_idx").on(table.status),
+  index("courses_archived_at_idx").on(table.archivedAt),
+]);
+
+export const trainers = sqliteTable("trainers", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email"),
+  phone: text("phone"),
+  specialization: text("specialization").notNull(),
+  roleTitle: text("role_title").notNull(),
+  status: text("status", { enum: ["On duty", "On leave"] }).notNull().default("On duty"),
+  color: text("color").notNull(),
+  archivedAt: text("archived_at"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("trainers_status_check", sql`${table.status} IN ('On duty', 'On leave')`),
+  index("trainers_email_idx").on(table.email),
+  index("trainers_name_idx").on(table.name),
+  index("trainers_status_idx").on(table.status),
+  index("trainers_archived_at_idx").on(table.archivedAt),
+]);
+
+export const batches = sqliteTable("batches", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  courseId: text("course_id").notNull().references(() => courses.id, { onDelete: "restrict" }),
+  trainerId: text("trainer_id").references(() => trainers.id, { onDelete: "set null" }),
+  scheduleText: text("schedule_text").notNull(),
+  status: text("status", { enum: ["In progress", "Completed"] }).notNull().default("In progress"),
+  feePaise: integer("fee_paise"),
+  archivedAt: text("archived_at"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("batches_status_check", sql`${table.status} IN ('In progress', 'Completed')`),
+  check("batches_fee_paise_check", sql`${table.feePaise} IS NULL OR ${table.feePaise} >= 0`),
+  uniqueIndex("batches_name_active_unique").on(sql`lower(${table.name})`)
+    .where(sql`${table.archivedAt} IS NULL`),
+  index("batches_course_id_idx").on(table.courseId),
+  index("batches_trainer_id_idx").on(table.trainerId),
+  index("batches_status_idx").on(table.status),
+  index("batches_archived_at_idx").on(table.archivedAt),
+]);
+
+export const students = sqliteTable("students", {
+  id: text("id").primaryKey(),
+  prn: text("prn").notNull(),
+  name: text("name").notNull(),
+  email: text("email"),
+  phone: text("phone").notNull(),
+  parentPhone: text("parent_phone"),
+  courseId: text("course_id").references(() => courses.id, { onDelete: "set null" }),
+  batchId: text("batch_id").references(() => batches.id, { onDelete: "set null" }),
+  status: text("status", { enum: ["Active", "Inactive"] }).notNull().default("Active"),
+  photoFileId: text("photo_file_id"),
+  joinedOn: text("joined_on").notNull(),
+  archivedAt: text("archived_at"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("students_status_check", sql`${table.status} IN ('Active', 'Inactive')`),
+  uniqueIndex("students_prn_unique").on(sql`lower(${table.prn})`),
+  index("students_name_idx").on(table.name),
+  index("students_email_idx").on(table.email),
+  index("students_course_id_idx").on(table.courseId),
+  index("students_batch_id_idx").on(table.batchId),
+  index("students_status_idx").on(table.status),
+  index("students_joined_on_idx").on(table.joinedOn),
+  index("students_archived_at_idx").on(table.archivedAt),
+]);
+
+export const notices = sqliteTable("notices", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  description: text("description").notNull(),
+  audienceType: text("audience_type", { enum: ["all", "batch"] }).notNull(),
+  batchId: text("batch_id").references(() => batches.id, { onDelete: "set null" }),
+  status: text("status", { enum: ["Published", "Draft"] }).notNull().default("Draft"),
+  publishedOn: text("published_on"),
+  createdBy: text("created_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("notices_audience_type_check", sql`${table.audienceType} IN ('all', 'batch')`),
+  check("notices_status_check", sql`${table.status} IN ('Published', 'Draft')`),
+  check(
+    "notices_audience_batch_check",
+    sql`(${table.audienceType} = 'all' AND ${table.batchId} IS NULL) OR (${table.audienceType} = 'batch' AND ${table.batchId} IS NOT NULL)`,
+  ),
+  index("notices_batch_id_idx").on(table.batchId),
+  index("notices_audience_type_idx").on(table.audienceType),
+  index("notices_status_idx").on(table.status),
+  index("notices_published_on_idx").on(table.publishedOn),
+  index("notices_created_by_idx").on(table.createdBy),
+]);
+
+export const facilities = sqliteTable("facilities", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  type: text("type").notNull(),
+  scheduleText: text("schedule_text").notNull(),
+  capacity: text("capacity").notNull(),
+  status: text("status", { enum: ["Available", "In use"] }).notNull().default("Available"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("facilities_status_check", sql`${table.status} IN ('Available', 'In use')`),
+  index("facilities_name_idx").on(table.name),
+  index("facilities_type_idx").on(table.type),
+  index("facilities_status_idx").on(table.status),
+]);
+
+export const timetableEntries = sqliteTable("timetable_entries", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  activityType: text("activity_type").notNull(),
+  batchId: text("batch_id").notNull().references(() => batches.id, { onDelete: "restrict" }),
+  trainerId: text("trainer_id").references(() => trainers.id, { onDelete: "set null" }),
+  dayOfWeek: text("day_of_week", {
+    enum: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+  }).notNull(),
+  startTime: text("start_time").notNull(),
+  endTime: text("end_time").notNull(),
+  location: text("location").notNull(),
+  status: text("status", { enum: ["Scheduled", "Cancelled"] }).notNull().default("Scheduled"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check(
+    "timetable_entries_day_of_week_check",
+    sql`${table.dayOfWeek} IN ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')`,
+  ),
+  check("timetable_entries_status_check", sql`${table.status} IN ('Scheduled', 'Cancelled')`),
+  check(
+    "timetable_entries_start_time_check",
+    sql`length(${table.startTime}) = 5 AND ${table.startTime} GLOB '[0-2][0-9]:[0-5][0-9]' AND CAST(substr(${table.startTime}, 1, 2) AS INTEGER) < 24`,
+  ),
+  check(
+    "timetable_entries_end_time_check",
+    sql`length(${table.endTime}) = 5 AND ${table.endTime} GLOB '[0-2][0-9]:[0-5][0-9]' AND CAST(substr(${table.endTime}, 1, 2) AS INTEGER) < 24`,
+  ),
+  check("timetable_entries_time_order_check", sql`${table.startTime} < ${table.endTime}`),
+  index("timetable_entries_batch_id_idx").on(table.batchId),
+  index("timetable_entries_trainer_id_idx").on(table.trainerId),
+  index("timetable_entries_day_of_week_idx").on(table.dayOfWeek),
+  index("timetable_entries_status_idx").on(table.status),
 ]);

@@ -3,6 +3,7 @@ import type { AppEnvironment, WorkerBindings } from "./bindings.js";
 import { registerAuthRoutes } from "./auth-routes.js";
 import { sessionMiddleware } from "./auth.js";
 import { errorResponse, handleApiError } from "./errors.js";
+import { registerMasterDataRoutes } from "./master-data/routes.js";
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -32,6 +33,14 @@ export function createApp(includeTestRoutes = false) {
   });
 
   app.use("/api/v1/users/*/reset-password", async (context, next) => {
+    context.header("Cache-Control", "no-store");
+    await next();
+  });
+  app.use("/api/v1/students/*/reset-password", async (context, next) => {
+    context.header("Cache-Control", "no-store");
+    await next();
+  });
+  app.use("/api/v1/trainers/*/reset-password", async (context, next) => {
     context.header("Cache-Control", "no-store");
     await next();
   });
@@ -86,6 +95,7 @@ export function createApp(includeTestRoutes = false) {
   }
 
   registerAuthRoutes(app);
+  registerMasterDataRoutes(app);
 
   app.notFound((context) => {
     const pathname = new URL(context.req.url).pathname;

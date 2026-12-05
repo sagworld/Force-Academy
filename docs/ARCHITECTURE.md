@@ -50,7 +50,7 @@ The central router is `apps/web/src/app/router.jsx`. Route pages are lazy-loaded
 
 ## Data flow and state
 
-Feature page → feature hook → async feature service → mapper → shared reactive mock storage (or API client when that feature's `USE_MOCK` is false). `useCollection` handles subscriptions, list query parameters, loading/error state, and create/update/remove actions. Feature services accept the current user for list and by-ID reads; mock selectors scope the result. Auth and academy-profile operations use the same-origin API; other feature data remains mock-backed until later phases.
+Feature page → feature hook → async feature service → mapper → shared reactive mock storage (or API client when that feature's `USE_MOCK` is false). `useCollection` handles subscriptions, list query parameters, loading/error state, and create/update/remove actions. Feature services accept the current user for list and by-ID reads; mock selectors scope the result. Auth and academy-profile operations use the same-origin API. The backend now implements master-data APIs for courses, trainers, batches, students, notices, facilities, and timetable; the corresponding existing feature pages remain mock-backed until frontend integration.
 
 `apps/web/src/shared/storage/localStore.js` keeps a snapshot and synchronous `subscribe`/`getDataSnapshot` primitives required by `useSyncExternalStore`; mutations notify subscribers, including cross-tab `storage` events. Feature hooks consume service-provided subscription methods rather than importing storage. Auth and locale preference persistence also go through services.
 
@@ -69,7 +69,7 @@ Cross-feature code imports public `index.js` exports. The dashboard service comp
 
 1. Add `apps/web/src/features/<name>/` with a mapper, async service, hook, components, and page.
 2. Keep storage/API access inside the service; expose service/hook/component contracts from `index.js`.
-3. Accept the current user on list/get-by-ID reads and scope mock results; enforce authorization in the future API.
+3. Accept the current user on list/get-by-ID reads and scope mock results; enforce authorization in the API policy layer.
 4. Add a lazy route and role guard in `apps/web/src/app/router.jsx`; add role navigation and `pagePaths`/column metadata where relevant.
 5. Add focused docs for fields, endpoints, permissions, validations, and deletion behavior. Run `npm run build`.
 
@@ -77,8 +77,8 @@ Cross-feature code imports public `index.js` exports. The dashboard service comp
 
 The React app is in `apps/web`; the Worker API and static asset configuration are in `apps/api`. Build the web workspace before local Worker development or deployment with `npm run build:web`. One Worker per environment serves the static build and the same-origin API below `/api/v1`. The asset binding uses the SPA fallback for non-API paths, while `/api/*` is routed to the Worker first. `apps/web/public/_headers` supplies the required static security headers.
 
-The production custom domain is `shauryaacademy.primesolutions.app`; confirm it before deploying. A staging environment remains in the Wrangler config for isolation completeness but is unused and must not be deployed. The Worker config contains only the D1 `DB`, R2 `FILES`, and static `ASSETS` bindings. See [DEPLOY.md](./DEPLOY.md) for user-run provisioning and deployment commands.
+The production custom domain is `shauryaacademy.primesolutions.app`; confirm it before deploying. A staging environment remains in the Wrangler config for isolation completeness but is unused and must not be deployed. The Worker config contains only the D1 `DB`, R2 `FILES`, and static `ASSETS` bindings. Migration `0003_master_data.sql` adds the seven master-data tables and their indexes. See [API.md](./API.md) for implemented endpoints and [DEPLOY.md](./DEPLOY.md) for user-run provisioning and deployment commands.
 
-API requests are same-origin only; no CORS is configured. The Vite development server proxies `/api` to the local Worker on port 8787. Use `npm run dev:all` for the web app and Worker, and `npm run db:migrate:local` to prepare local D1. Only the admin can log in until B2 creates teacher and student accounts; their screens still use mock data. See [DEPLOY.md](./DEPLOY.md) for local setup and user-run production commands.
+API requests are same-origin only; no CORS is configured. The Vite development server proxies `/api` to the local Worker on port 8787. Use `npm run dev:all` for the web app and Worker, and `npm run db:migrate:local` to prepare local D1. Admins can create teacher and student logins through the master-data API; the existing feature pages continue to use mock data until frontend integration. See [DEPLOY.md](./DEPLOY.md) for local setup and user-run production commands.
 
 The static and API CSP allow the PDF.js worker (`worker-src 'self' blob:`) and currently permit Google Fonts via `fonts.googleapis.com` and `fonts.gstatic.com` in addition to self. This is a compatibility exception to the original self-only font policy; tightening it will require checking the current font imports and may affect typography. Do not broaden CSP without reporting the compatibility issue.

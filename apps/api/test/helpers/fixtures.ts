@@ -23,6 +23,8 @@ export interface TestUser {
   name: string;
   token: string;
   cookie: string;
+  studentId?: string;
+  trainerId?: string;
 }
 
 let passwordHashPromise: Promise<string> | undefined;
@@ -35,10 +37,21 @@ export async function resetDatabaseAndCreateUsers(): Promise<{
   actors: MatrixActor[];
   users: Record<Exclude<MatrixRole, "unauthenticated">, TestUser>;
   target: TestUser;
+  courseId: string;
+  trainerId: string;
+  batchId: string;
 }> {
   await database.batch([
     database.prepare("DELETE FROM sessions"),
+    database.prepare("DELETE FROM notices"),
+    database.prepare("DELETE FROM timetable_entries"),
+    database.prepare("DELETE FROM facilities"),
+    database.prepare("DELETE FROM students"),
+    database.prepare("DELETE FROM batches"),
+    database.prepare("DELETE FROM trainers"),
+    database.prepare("DELETE FROM courses"),
     database.prepare("DELETE FROM users"),
+    database.prepare("UPDATE counters SET value = 0 WHERE key = 'prn'"),
     database
       .prepare(
         `UPDATE academy_profile SET name = 'Shaurya Career Academy', subtitle = '',
@@ -50,14 +63,46 @@ export async function resetDatabaseAndCreateUsers(): Promise<{
   ]);
   const passwordHash =
     await (passwordHashPromise ??= hashPassword(testPassword, testPepper));
+  const now = new Date().toISOString();
+  const courseId = prefixedUlid("crs");
+  const trainerId = prefixedUlid("trn");
+  const batchId = prefixedUlid("bat");
+  await database.batch([
+    database.prepare(
+      "INSERT INTO courses (id, name, created_at, updated_at) VALUES (?, 'Fixture course', ?, ?)",
+    ).bind(courseId, now, now),
+    database.prepare(
+      `INSERT INTO trainers
+       (id, name, specialization, role_title, status, color, created_at, updated_at)
+       VALUES (?, 'Fixture teacher', 'fixture', 'fixture', 'On duty', '#123456', ?, ?)`,
+    ).bind(trainerId, now, now),
+    database.prepare(
+      `INSERT INTO batches
+       (id, name, course_id, trainer_id, schedule_text, created_at, updated_at)
+       VALUES (?, 'Fixture batch', ?, ?, 'fixture schedule', ?, ?)`,
+    ).bind(batchId, courseId, trainerId, now, now),
+  ]);
 
   async function createUser(
     role: Exclude<MatrixRole, "unauthenticated">,
     loginId: string,
+    linkedTrainerId?: string,
   ): Promise<TestUser> {
     const id = prefixedUlid("usr");
     const now = new Date().toISOString();
     const name = `${role} user`;
+    let studentId: string | null = null;
+    let trainerId: string | null = null;
+    if (role === "teacher") {
+      trainerId = linkedTrainerId ?? null;
+    } else if (role === "student") {
+      studentId = prefixedUlid("stu");
+      await database.prepare(
+        `INSERT INTO students
+         (id, prn, name, phone, course_id, batch_id, joined_on, created_at, updated_at)
+         VALUES (?, ?, ?, '0000000000', ?, ?, ?, ?, ?)`,
+      ).bind(studentId, `TEST${crypto.randomUUID()}`, name, courseId, batchId, now.slice(0, 10), now, now).run();
+    }
     await database
       .prepare(
         `INSERT INTO users
@@ -71,19 +116,23 @@ export async function resetDatabaseAndCreateUsers(): Promise<{
         loginId,
         name,
         passwordHash,
-        role === "student" ? "student-123" : null,
-        role === "teacher" ? "trainer-456" : null,
+        studentId,
+        trainerId,
         now,
         now,
       )
       .run();
     const { token } = await createSession(database, id);
-    return { id, role, loginId, name, token, cookie: `__Host-vasid=${token}` };
+    return {
+      id, role, loginId, name, token, cookie: `__Host-vasid=${token}`,
+      ...(studentId ? { studentId } : {}),
+      ...(trainerId ? { trainerId } : {}),
+    };
   }
 
   const users = {
     admin: await createUser("admin", `admin-${crypto.randomUUID()}@example.test`),
-    teacher: await createUser("teacher", `teacher-${crypto.randomUUID()}@example.test`),
+    teacher: await createUser("teacher", `teacher-${crypto.randomUUID()}@example.test`, trainerId),
     student: await createUser("student", `student-${crypto.randomUUID()}@example.test`),
   };
   const target = await createUser("student", `target-${crypto.randomUUID()}@example.test`);
@@ -96,7 +145,7 @@ export async function resetDatabaseAndCreateUsers(): Promise<{
       cookie: user.cookie,
     })),
   ];
-  return { actors, users, target };
+  return { actors, users, target, courseId, trainerId, batchId };
 }
 
 beforeEach(async () => {

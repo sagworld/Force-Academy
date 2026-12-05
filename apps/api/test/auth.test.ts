@@ -481,6 +481,37 @@ describe("B1b authentication and academy profile", () => {
         path: `/api/v1/users/${target.id}/reset-password`,
         actor: { role: "admin", cookie: users.admin.cookie },
       },
+      { path: "/api/v1/courses", actor: { role: "admin", cookie: users.admin.cookie } },
+      { path: "/api/v1/trainers", actor: { role: "admin", cookie: users.admin.cookie } },
+      { path: "/api/v1/batches", actor: { role: "admin", cookie: users.admin.cookie } },
+      { path: "/api/v1/students", actor: { role: "admin", cookie: users.admin.cookie } },
+      { path: "/api/v1/notices", actor: { role: "admin", cookie: users.admin.cookie } },
+      { path: "/api/v1/facilities", actor: { role: "admin", cookie: users.admin.cookie } },
+      { path: "/api/v1/timetable", actor: { role: "admin", cookie: users.admin.cookie } },
+      {
+        path: `/api/v1/students/${users.student.studentId}/reset-password`,
+        actor: { role: "admin", cookie: users.admin.cookie },
+      },
+      {
+        path: `/api/v1/trainers/${users.teacher.trainerId}/reset-password`,
+        actor: { role: "admin", cookie: users.admin.cookie },
+      },
+      {
+        path: `/api/v1/courses/${getFixtures().courseId}/restore`,
+        actor: { role: "admin", cookie: users.admin.cookie },
+      },
+      {
+        path: `/api/v1/trainers/${users.teacher.trainerId}/restore`,
+        actor: { role: "admin", cookie: users.admin.cookie },
+      },
+      {
+        path: `/api/v1/batches/${getFixtures().batchId}/restore`,
+        actor: { role: "admin", cookie: users.admin.cookie },
+      },
+      {
+        path: `/api/v1/students/${users.student.studentId}/restore`,
+        actor: { role: "admin", cookie: users.admin.cookie },
+      },
       {
         path: "/api/v1/academy-profile",
         actor: { role: "admin", cookie: users.admin.cookie },

@@ -13,7 +13,7 @@ import {
   sessionCookie,
 } from "./auth.js";
 import { ApiError, errorResponse } from "./errors.js";
-import { generateTemporaryPassword } from "./users.js";
+import { resetUserPassword } from "./users.js";
 
 const loginSchema = z
   .object({
@@ -343,27 +343,15 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
         return errorResponse(context, "NOT_FOUND", "User not found");
       }
 
-      const temporaryPassword = generateTemporaryPassword();
-      const passwordHash = await hashPassword(temporaryPassword, pepper);
-      const at = new Date().toISOString();
-      await context.env.DB.batch([
-        context.env.DB.prepare(
-          `UPDATE users SET password_hash = ?, must_change_password = 1,
-            failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE id = ?`,
-        ).bind(passwordHash, at, userId),
-        context.env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND id != ?").bind(
-          userId,
-          currentSessionId,
-        ),
-        auditInsertStatement(context.env.DB, {
-          actorUserId: actor.id,
-          action: "password_reset",
-          entity: "user",
-          entityId: userId,
-          ip: requestIp(context),
-          at,
-        }),
-      ]);
+      const temporaryPassword = await resetUserPassword(context.env.DB, {
+        userId,
+        actorUserId: actor.id,
+        sessionIdToKeep: currentSessionId,
+        pepper,
+        auditEntity: "user",
+        auditEntityId: userId,
+        ip: requestIp(context),
+      });
       return context.json({ data: { temporaryPassword } });
     },
   );

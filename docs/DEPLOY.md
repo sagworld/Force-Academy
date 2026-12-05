@@ -70,13 +70,23 @@ The bootstrap command prints its generated temporary password once. `npm run dev
 
 3. Copy the D1 ID returned by the create command into `env.production.d1_databases[0].database_id` in `apps/api/wrangler.jsonc`, replacing `REPLACE_AFTER_CREATE`. Never put the production ID in the unused staging block.
 
-4. Apply all pending production migrations (including `0001_counters.sql` and `0002_auth_profile.sql`):
+4. Apply all pending production migrations (including `0001_counters.sql`, `0002_auth_profile.sql`, and `0003_master_data.sql`):
 
    ```sh
    npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api/wrangler.jsonc --env production
    ```
 
 5. Confirm that the Worker custom domain is exactly `shauryaacademy.primesolutions.app`. Do not add a wildcard route or modify unrelated DNS records.
+
+## B2a master-data migration
+
+After reviewing the migration, apply migration `0003_master_data.sql` to the production D1 database with this pinned command. It applies any earlier unapplied migrations first as required by Wrangler:
+
+```sh
+npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api/wrangler.jsonc --env production
+```
+
+This migration creates the courses, trainers, batches, students, notices, facilities, and timetable tables. Do not run this command from the assistant; run it yourself when ready to update production.
 
 ## Production admin bootstrap
 
