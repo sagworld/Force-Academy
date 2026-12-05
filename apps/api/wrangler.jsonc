@@ -52,15 +52,13 @@
       "vars": {
         "APP_ENV": "production",
         "APP_ORIGIN": "https://shauryaacademy.primesolutions.app",
-        "TIMEZONE": "Asia/Kolkata",
-        // TODO(B1b): remove this flag with the temporary password benchmark route.
-        "ENABLE_BENCH": "true"
+        "TIMEZONE": "Asia/Kolkata"
       },
       "d1_databases": [
         {
           "binding": "DB",
           "database_name": "veer-academy-db-prod",
-          "database_id": "REPLACE_AFTER_CREATE",
+          "database_id": "08bf08bc-41f4-43bd-b061-823f563a95ad",
           "migrations_dir": "migrations"
         }
       ],

@@ -40,7 +40,7 @@ The GitHub workflow validates pull requests. Production deployment is manual onl
 
 ## Temporary B1a password-hash CPU measurement
 
-The benchmark route is temporary and will be removed in B1b. It is enabled in the production Worker config for now. Store a strong, unique pepper as a Worker secret; never put the pepper in source code or `vars`. Generate 32 cryptographically random bytes (256 bits) and base64-encode them:
+The benchmark route is temporary and will be removed in B1b. It is currently disabled in production after the initial 20-call run. To repeat the measurement before B1b, first add `ENABLE_BENCH: "true"` to the production `vars`, then deploy. Store a strong, unique pepper as a Worker secret; never put the pepper in source code or `vars`. Generate 32 cryptographically random bytes (256 bits) and base64-encode them:
 
 **Bash (requires Node.js):**
 
@@ -105,6 +105,6 @@ Copy the generated value directly into the Wrangler secret prompt. Do not save i
 
 4. To inspect CPU, open **Cloudflare dashboard → Workers & Pages → veer-academy-prod → Metrics** and read **CPU Time per execution**. The chart reports per-execution CPU time distributions/quantiles. In **Observability → Logs**, filter invocation logs for `POST /api/v1/_bench/hash` and correlate the calls with the chart/time window; logs show invocation details, while the CPU chart is the CPU measurement. A request over the Workers Free 10 ms CPU limit may fail with an exceeded-resources response instead of returning 200.
 
-The production Wrangler config temporarily sets `ENABLE_BENCH=true`. `PEPPER` is not a Wrangler var; set it with the pinned secret command above. The benchmark handler returns an internal error if the secret is missing and does not expose the cause.
+`PEPPER` is not a Wrangler var; set it with the pinned secret command above. The benchmark handler returns an internal error if the secret is missing and does not expose the cause.
 
-After collecting the measurements, remove the `ENABLE_BENCH` entry from the production `vars` in `apps/api/wrangler.jsonc` and redeploy with `npm run deploy:production` to make the route return JSON 404 while B1b is pending. The route and its flag are removed permanently in B1b.
+After collecting measurements, remove the `ENABLE_BENCH` entry from the production `vars` in `apps/api/wrangler.jsonc` and redeploy with `npm run deploy:production` to make the route return JSON 404 while B1b is pending. The route and its flag are removed permanently in B1b.
