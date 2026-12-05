@@ -1,5 +1,12 @@
 import { initialData } from "./mockData.js";
 import { normalizePrns } from "../utils/prnUtils.js";
+const subscribers = new Set();
+let dataSnapshot;
+
+function notifySubscribers() {
+  subscribers.forEach((subscriber) => subscriber());
+}
+
 export function readData() {
   try {
     const saved = getStoredValue("veer-academy-data");
@@ -48,10 +55,37 @@ export function removeStoredValue(key) {
 
 export function writeData(data) {
   setStoredValue("veer-academy-data", JSON.stringify(data));
+  dataSnapshot = data;
+  notifySubscribers();
+}
+
+export function getDataSnapshot() {
+  if (!dataSnapshot) dataSnapshot = readData();
+  return dataSnapshot;
+}
+
+export function subscribeToData(subscriber) {
+  subscribers.add(subscriber);
+  if (typeof window !== "undefined" && subscribers.size === 1) {
+    window.addEventListener("storage", handleStorageChange);
+  }
+  return () => {
+    subscribers.delete(subscriber);
+    if (typeof window !== "undefined" && subscribers.size === 0) {
+      window.removeEventListener("storage", handleStorageChange);
+    }
+  };
+}
+
+function handleStorageChange(event) {
+  if (event.key !== "veer-academy-data") return;
+  dataSnapshot = readData();
+  notifySubscribers();
 }
 
 export function updateStoredData(update) {
-  const next = update(readData());
-  writeData(next);
+  const current = readData();
+  const next = update(current);
+  if (next !== current) writeData(next);
   return next;
 }

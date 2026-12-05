@@ -3,6 +3,7 @@ import { CalendarDays, Check, Clock3, Download, FileText } from "lucide-react";
 
 import { weekdayOrder, headings } from "../../../shared/constants/index.js";
 import { translate } from "../../../shared/i18n/index.js";
+import { NoteDownloadLink } from "../../notes/index.js";
 
 
 import { StatusPill } from "../../../shared/components/ui/index.js";

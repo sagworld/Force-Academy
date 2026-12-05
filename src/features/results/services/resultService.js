@@ -1,6 +1,23 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
+import { findStudentForUser, recordBelongsToStudent } from "../../../shared/utils/identity.js";
 
-export const resultService = createCollectionService("results");
+function selectResultsForUser(user, data) {
+  const results = Array.isArray(data.results) ? data.results : [];
+  if (user?.role === "admin") return results;
+  if (user?.role === "teacher") {
+    const batchNames = new Set((data.batches || [])
+      .filter((batch) => batch.trainer === user.name)
+      .map((batch) => batch.name));
+    return results.filter((result) => batchNames.has(result.batch));
+  }
+  const student = findStudentForUser(data.students || [], user);
+  return results.filter((result) => recordBelongsToStudent(result, student));
+}
+
+export const resultService = createCollectionService("results", selectResultsForUser);
+export function getResultsForUser(user) {
+  return resultService.getForUserSync(user);
+}
 export const getResults = resultService.getAll;
 export const getResultById = resultService.getById;
 export const createResult = resultService.create;

@@ -14,11 +14,11 @@ export function PasswordChangeModal({ user, onClose, onChangePassword, locale })
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
     if (newPassword.length < 6) { setError(t("Password must contain at least 6 characters.")); return; }
     if (newPassword !== confirmPassword) { setError(t("Passwords do not match.")); return; }
-    if (!onChangePassword(user.role, user.role === "admin" ? "admin@veeracademy.in" : user.role === "teacher" ? user.name : user.prn, currentPassword, newPassword)) {
+    if (!await onChangePassword(user.role, user.role === "admin" ? "admin@veeracademy.in" : user.role === "teacher" ? user.name : user.prn, currentPassword, newPassword)) {
       setError(t("The current password is incorrect."));
       return;
     }

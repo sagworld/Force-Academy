@@ -1,6 +1,8 @@
 import {
   ChevronDown, LogOut, Shield, X, ChevronsLeft,
 } from "lucide-react";
+import { NavLink } from "react-router-dom";
+import { pagePaths } from "../../constants/index.js";
 import Avatar from "../ui/Avatar.jsx";
 import { translate } from "../../i18n/index.js";
 
@@ -24,11 +26,19 @@ export default function Sidebar({
           <div className="nav-group" key={group.section}>
             {!(user.role === "student" && group.section === "OVERVIEW") && <div className="nav-section">{!collapsed ? t(group.section) : <span className="nav-section-line" />}</div>}
             {group.items.map(({ name, label, icon: Icon }) =>
-              <button key={name} title={collapsed ? t(label || name) : undefined} onClick={() => onNavigate(name)} className={`nav-link ${activePage === name ? "nav-active" : ""}`}>
-                <Icon size={18} strokeWidth={activePage === name ? 2 : 1.8} />
-                <span>{t(label || name)}</span>
-                {name === "Admissions" && !collapsed && <i className="nav-badge">3</i>}
-              </button>
+              <NavLink
+                key={name}
+                to={pagePaths[name]}
+                title={collapsed ? t(label || name) : undefined}
+                onClick={() => onNavigate(name)}
+                className={({ isActive }) => `nav-link ${isActive ? "nav-active" : ""}`}
+              >
+                {({ isActive }) => <>
+                  <Icon size={18} strokeWidth={isActive ? 2 : 1.8} />
+                  <span>{t(label || name)}</span>
+                  {name === "Admissions" && !collapsed && <i className="nav-badge">3</i>}
+                </>}
+              </NavLink>
             )}
           </div>
         )}

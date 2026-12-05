@@ -1,3 +1,3 @@
-export { authenticate } from "./services/authService.js";
+export { authenticate, changePassword } from "./services/authService.js";
 export { Login } from "./components/Login.jsx";
 export { PasswordChangeModal } from "./components/PasswordChangeModal.jsx";

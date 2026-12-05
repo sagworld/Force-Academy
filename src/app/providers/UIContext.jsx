@@ -14,11 +14,7 @@ export function UIProvider({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const [recordModal, setRecordModal] = useState(null);
-  const [studentOverview, setStudentOverview] = useState(null);
-  const [courseOverview, setCourseOverview] = useState(null);
   const [toast, setToast] = useState("");
-  const [passwordModal, setPasswordModal] = useState(false);
 
   useEffect(() => {
     setStoredValue("veer-academy-locale", locale);
@@ -28,9 +24,7 @@ export function UIProvider({ children }) {
     <UIContext.Provider value={{
       locale, setLocale, search, setSearch, sidebarOpen, setSidebarOpen,
       collapsed, setCollapsed, mobileSearchOpen, setMobileSearchOpen,
-      recordModal, setRecordModal, studentOverview, setStudentOverview,
-      courseOverview, setCourseOverview, toast, setToast, passwordModal,
-      setPasswordModal,
+      toast, setToast,
     }}>
       {children}
     </UIContext.Provider>

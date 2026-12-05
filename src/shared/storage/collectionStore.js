@@ -1,12 +1,27 @@
-import { readData, updateStoredData } from "./index.js";
+import { getDataSnapshot, readData, updateStoredData } from "./index.js";
 
-export function createCollectionService(collectionName) {
+export function createCollectionService(collectionName, selectForUser) {
+  function getAllSync() {
+    const data = getDataSnapshot();
+    return Array.isArray(data[collectionName]) ? data[collectionName] : [];
+  }
+
+  function getForUserSync(user) {
+    if (!selectForUser) return getAllSync();
+    return selectForUser(user, getDataSnapshot());
+  }
+
   async function getAll() {
     const data = readData();
     return Array.isArray(data[collectionName]) ? data[collectionName] : [];
   }
 
   return {
+    getAllSync,
+    getForUserSync,
+    async getForUser(user) {
+      return getForUserSync(user);
+    },
     async getById(id) {
       return (await getAll()).find((record) => record.id === id) || null;
     },

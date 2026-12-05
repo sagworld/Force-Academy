@@ -1,4 +1,4 @@
 export {
   navigation, rolePages, roleWritePages, weekdayOrder, resourceForPage,
-  columnDefinitions, headings, weeklyData,
+  pagePaths, pageForPath, columnDefinitions, headings, weeklyData,
 } from "./app.js";

@@ -38,6 +38,27 @@ export const roleWritePages = {
   student: [],
 };
 
+export const pagePaths = {
+  Dashboard: "/dashboard",
+  "Notice Board": "/notices",
+  "Academy Profile": "/academy-profile",
+  Students: "/students",
+  Admissions: "/admissions",
+  "Batches & Classes": "/batches",
+  "Class Attendance": "/attendance",
+  "Ground Management": "/ground-management",
+  "Fees & Payments": "/fees",
+  Timetable: "/timetable",
+  "Teachers & Trainers": "/teachers",
+  Notes: "/notes",
+  Examinations: "/examinations",
+  "Results & Rankings": "/results",
+};
+
+export const pageForPath = Object.fromEntries(
+  Object.entries(pagePaths).map(([page, path]) => [path, page]),
+);
+
 export const weekdayOrder = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 export const resourceForPage = {

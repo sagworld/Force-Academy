@@ -1,6 +1,41 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
+import { getDataSnapshot, updateStoredData } from "../../../shared/storage/index.js";
+import { findStudentForUser } from "../../../shared/utils/identity.js";
+import { attendanceDateKey } from "../../../shared/utils/date.js";
 
-export const attendanceService = createCollectionService("attendance");
+function selectAttendanceForUser(user, data) {
+  const records = Array.isArray(data.attendance) ? data.attendance : [];
+  if (user?.role === "admin") return records;
+  if (user?.role === "teacher") {
+    const batchNames = new Set((data.batches || [])
+      .filter((batch) => batch.trainer === user.name)
+      .map((batch) => batch.name));
+    return records.filter((record) => batchNames.has(record.batch));
+  }
+  const student = findStudentForUser(data.students || [], user);
+  return records.filter((record) => student
+    ? record.studentId ? record.studentId === student.id : record.name === student.name
+    : record.name === user?.name);
+}
+
+export function getAttendanceForUser(user) {
+  return selectAttendanceForUser(user, getDataSnapshot());
+}
+
+export async function saveAttendanceRecords(date, markedRecords, scopedStudentIds) {
+  updateStoredData((data) => ({
+    ...data,
+    attendance: [
+      ...(data.attendance || []).filter((record) =>
+        attendanceDateKey(record.date) !== date || !scopedStudentIds.includes(record.studentId)
+      ),
+      ...markedRecords,
+    ],
+  }));
+  return markedRecords;
+}
+
+export const attendanceService = createCollectionService("attendance", selectAttendanceForUser);
 export const getAttendance = attendanceService.getAll;
 export const getAttendanceById = attendanceService.getById;
 export const createAttendance = attendanceService.create;

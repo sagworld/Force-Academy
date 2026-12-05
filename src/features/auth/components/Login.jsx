@@ -31,11 +31,11 @@ export function Login({ onLogin, onChangePassword, locale, setLocale, academyNam
     }
     onLogin(user);
   }
-  function submitPasswordChange(event) {
+  async function submitPasswordChange(event) {
     event.preventDefault();
     if (newPassword.length < 6) { setError(t("Password must contain at least 6 characters.")); return; }
     if (newPassword !== confirmPassword) { setError(t("Passwords do not match.")); return; }
-    if (!onChangePassword(role, email, password, newPassword)) {
+    if (!await onChangePassword(role, email, password, newPassword)) {
       setError(t("The username or password is incorrect."));
       return;
     }

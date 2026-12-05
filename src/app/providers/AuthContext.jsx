@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from "react";
 import { getStoredValue, removeStoredValue, setStoredValue } from "../../shared/storage/localStore.js";
+import { changePassword as changePasswordService } from "../../features/auth/index.js";
 
 const AuthContext = createContext(null);
 
@@ -13,6 +14,7 @@ function readUser() {
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(readUser);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
 
   function loginUser(nextUser) {
     setUser(nextUser);
@@ -24,8 +26,15 @@ export function AuthProvider({ children }) {
     removeStoredValue("veer-academy-user");
   }
 
+  function changePassword(role, username, currentPassword, nextPassword) {
+    return changePasswordService(role, username, currentPassword, nextPassword);
+  }
+
   return (
-    <AuthContext.Provider value={{ user, setUser, loginUser, logoutUser }}>
+    <AuthContext.Provider value={{
+      user, setUser, loginUser, logoutUser, changePassword,
+      passwordModalOpen, setPasswordModalOpen,
+    }}>
       {children}
     </AuthContext.Provider>
   );
