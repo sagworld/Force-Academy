@@ -1,7 +1,11 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
-import { getDataSnapshot, updateStoredData } from "../../../shared/storage/index.js";
+import { updateStoredData } from "../../../shared/storage/index.js";
 import { findStudentForUser } from "../../../shared/utils/identity.js";
 import { normalizePrn, prnForRecord } from "../../../shared/utils/prnUtils.js";
+import { mockDelay } from "../../../shared/utils/mockDelay.js";
+import { studentMapper } from "../mappers/studentMapper.js";
+
+export const USE_MOCK = true;
 
 function selectStudentsForUser(user, data) {
   const students = Array.isArray(data.students) ? data.students : [];
@@ -16,13 +20,19 @@ function selectStudentsForUser(user, data) {
   return student ? [student] : [];
 }
 
-export function getStudentsForUser(user) {
-  return selectStudentsForUser(user, getDataSnapshot());
+export async function getStudentsForUser(user) {
+  return studentService.getForUser(user);
 }
 
-const collectionService = createCollectionService("students", selectStudentsForUser);
+const collectionService = createCollectionService("students", selectStudentsForUser, {
+  mapper: studentMapper,
+  useMock: USE_MOCK,
+  endpoint: "students",
+});
 
 export async function createStudent(record) {
+  if (!USE_MOCK) return collectionService.create(record);
+  await mockDelay();
   let created;
   updateStoredData((data) => {
     const records = Array.isArray(data.students) ? data.students : [];
@@ -39,12 +49,13 @@ export async function createStudent(record) {
     ].filter(Boolean));
     const savedPrn = normalizePrn(record.prn);
     const prn = savedPrn && !usedPrns.has(savedPrn) ? savedPrn : prnForRecord(data, record);
-    created = {
+    const stored = studentMapper.toStored({
       ...record,
       prn,
       id: record.id || `students-${Date.now()}`,
-    };
-    return { ...data, students: [created, ...records] };
+    });
+    created = studentMapper.fromStored(stored);
+    return { ...data, students: [stored, ...records] };
   });
   return created;
 }

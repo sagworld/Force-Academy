@@ -1,8 +1,14 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
+import { academyProfileMapper } from "../mappers/academyProfileMapper.js";
 
-export const academyProfileService = createCollectionService("profile");
-export function getAcademyProfilesForUser(user) {
-  return user ? academyProfileService.getAllSync() : [];
+export const USE_MOCK = true;
+export const academyProfileService = createCollectionService("profile", null, {
+  mapper: academyProfileMapper,
+  useMock: USE_MOCK,
+  endpoint: "academy-profile",
+});
+export async function getAcademyProfilesForUser(user) {
+  return user ? academyProfileService.getForUser(user) : [];
 }
 export const getAcademyProfiles = academyProfileService.getAll;
 export const getAcademyProfileById = academyProfileService.getById;

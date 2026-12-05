@@ -1,5 +1,6 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
 import { findStudentForUser, recordBelongsToStudent } from "../../../shared/utils/identity.js";
+import { resultMapper } from "../mappers/resultMapper.js";
 
 function selectResultsForUser(user, data) {
   const results = Array.isArray(data.results) ? data.results : [];
@@ -14,9 +15,14 @@ function selectResultsForUser(user, data) {
   return results.filter((result) => recordBelongsToStudent(result, student));
 }
 
-export const resultService = createCollectionService("results", selectResultsForUser);
-export function getResultsForUser(user) {
-  return resultService.getForUserSync(user);
+export const USE_MOCK = true;
+export const resultService = createCollectionService("results", selectResultsForUser, {
+  mapper: resultMapper,
+  useMock: USE_MOCK,
+  endpoint: "results",
+});
+export async function getResultsForUser(user) {
+  return resultService.getForUser(user);
 }
 export const getResults = resultService.getAll;
 export const getResultById = resultService.getById;

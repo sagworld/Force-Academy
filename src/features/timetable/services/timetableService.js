@@ -1,5 +1,6 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
 import { findStudentForUser } from "../../../shared/utils/identity.js";
+import { timetableMapper } from "../mappers/timetableMapper.js";
 
 function selectTimetablesForUser(user, data) {
   const records = Array.isArray(data.timetable) ? data.timetable : [];
@@ -14,9 +15,14 @@ function selectTimetablesForUser(user, data) {
   return records.filter((record) => record.status !== "Cancelled" && record.batch === student?.batch);
 }
 
-export const timetableService = createCollectionService("timetable", selectTimetablesForUser);
-export function getTimetablesForUser(user) {
-  return timetableService.getForUserSync(user);
+export const USE_MOCK = true;
+export const timetableService = createCollectionService("timetable", selectTimetablesForUser, {
+  mapper: timetableMapper,
+  useMock: USE_MOCK,
+  endpoint: "timetable",
+});
+export async function getTimetablesForUser(user) {
+  return timetableService.getForUser(user);
 }
 export const getTimetables = timetableService.getAll;
 export const getTimetableById = timetableService.getById;

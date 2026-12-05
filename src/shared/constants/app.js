@@ -101,10 +101,3 @@ export const headings = {
   "Results & Rankings": ["Results & rankings", ""],
   "Academy Profile": ["Academy profile", ""],
 };
-
-export const weeklyData = [
-  { day: "Mon", attendance: 82, enrolments: 45 }, { day: "Tue", attendance: 91, enrolments: 59 },
-  { day: "Wed", attendance: 87, enrolments: 51 }, { day: "Thu", attendance: 94, enrolments: 64 },
-  { day: "Fri", attendance: 89, enrolments: 54 }, { day: "Sat", attendance: 97, enrolments: 75 },
-  { day: "Sun", attendance: 72, enrolments: 38 },
-];

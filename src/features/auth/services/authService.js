@@ -1,9 +1,22 @@
 import { getStudents } from "../../students/index.js";
 import { getTrainers } from "../../trainers/index.js";
-import { readData } from "../../../shared/storage/index.js";
-import { updateStoredData } from "../../../shared/storage/index.js";
+import {
+  readData, removeStoredValue, setStoredValue, updateStoredData,
+} from "../../../shared/storage/index.js";
+import { apiClient } from "../../../services/apiClient.js";
+import { authMapper } from "../mappers/authMapper.js";
+import { mockDelay } from "../../../shared/utils/mockDelay.js";
+
+export const USE_MOCK = true;
 
 export async function authenticate(role, username, password) {
+  if (!USE_MOCK) {
+    const response = await apiClient.post("auth/login", { role, username, password });
+    const user = authMapper.fromApi(response?.user ?? response?.data ?? response);
+    if (response?.token) setStoredValue("veer-academy-token", response.token);
+    return user;
+  }
+  await mockDelay();
   if (role === "admin") {
     const data = readData();
     if (username !== "admin@veeracademy.in" || password !== (data.accounts?.adminPassword || "Admin@123")) return null;
@@ -11,19 +24,28 @@ export async function authenticate(role, username, password) {
   }
 
   if (role === "teacher") {
-    const trainers = await getTrainers();
+    const trainers = await getTrainers({ role: "admin" });
     const trainer = trainers.find((item) => item.name?.trim().toLowerCase() === String(username).trim().toLowerCase());
     if (!trainer || password !== (trainer.password || trainer.name)) return null;
     return { name: trainer.name, email: trainer.email || "", role };
   }
 
-  const students = await getStudents();
+  const students = await getStudents({ role: "admin" });
   const student = students.find((item) => String(item.prn || "").trim().toLowerCase() === String(username).trim().toLowerCase());
   if (!student || password !== (student.password || String(student.prn || ""))) return null;
   return { name: student.name, email: student.email || "", prn: student.prn, role };
 }
 
+export async function clearAuthToken() {
+  removeStoredValue("veer-academy-token");
+}
+
 export async function changePassword(role, username, currentPassword, nextPassword) {
+  if (!USE_MOCK) {
+    await apiClient.post("auth/change-password", { role, username, currentPassword, nextPassword });
+    return true;
+  }
+  await mockDelay();
   let changed = false;
   updateStoredData((data) => {
     if (role === "admin") {

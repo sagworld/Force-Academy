@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, ClipboardCheck, Clock3, MoreHorizontal, Plus, Sparkles, Target, Users, Wallet } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { weeklyData } from "../../../shared/constants/index.js";
 import { translate } from "../../../shared/i18n/index.js";
 
 
@@ -11,6 +10,10 @@ import { Avatar, MetricCard, StatusPill } from "../../../shared/components/ui/in
 export function Dashboard({ data, onNavigate, locale }) {
   const t = (value) => translate(locale, value);
   const [range, setRange] = useState("This week");
+  const {
+    metrics, weeklyAverage, weeklyData, attendanceToday, upcomingExam, recentCheckins,
+  } = data.adminDashboard;
+  const metricIcons = { users: Users, attendance: ClipboardCheck, wallet: Wallet, target: Target };
   return (
     <div className="dashboard-layout">
       <div className="welcome-strip">
@@ -21,10 +24,15 @@ export function Dashboard({ data, onNavigate, locale }) {
         <button className="button button-dark" onClick={() => onNavigate("Admissions")}><Plus size={16} />{t("New admission")}</button>
       </div>
       <div className="metric-grid">
-        <MetricCard title={t("Total students")} value="248" change="+12.8%" caption={t("vs. last month")} icon={Users} tint="green" />
-        <MetricCard title={t("Attendance today")} value="92.4%" change="+4.2%" caption={t("vs. last week")} icon={ClipboardCheck} tint="blue" />
-        <MetricCard title={t("Fee collection")} value="₹8.42L" change="+8.1%" caption={t("this month")} icon={Wallet} tint="amber" />
-        <MetricCard title={t("Upcoming exams")} value="03" change="Next · Dec 06" caption={t("Weekly mock test")} icon={Target} tint="violet" />
+        {metrics.map((metric) => <MetricCard
+          key={metric.title}
+          title={t(metric.title)}
+          value={metric.value}
+          change={t(metric.change)}
+          caption={t(metric.caption)}
+          icon={metricIcons[metric.icon]}
+          tint={metric.tint}
+        />)}
       </div>
       <div className="dashboard-main-grid">
         <section className="panel chart-panel">
@@ -32,7 +40,7 @@ export function Dashboard({ data, onNavigate, locale }) {
             <div><h2>{t("Attendance overview")}</h2><p>{t("Cadet attendance throughout the week")}</p></div>
             <button className="select-button" onClick={() => setRange(range === "This week" ? "Last week" : "This week")}>{t(range)}<ChevronDown size={14} /></button>
           </div>
-          <div className="chart-legend"><span><i className="legend-dot green" />{t("Attendance")}</span><span><i className="legend-dot pale" />{t("Enrolments")}</span><span className="chart-average"><b>92.4%</b><small>{t("weekly average")}</small></span></div>
+          <div className="chart-legend"><span><i className="legend-dot green" />{t("Attendance")}</span><span><i className="legend-dot pale" />{t("Enrolments")}</span><span className="chart-average"><b>{weeklyAverage}</b><small>{t("weekly average")}</small></span></div>
           <div className="chart-wrap">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={weeklyData} margin={{ top: 10, right: 4, left: -18, bottom: 0 }}>
@@ -53,14 +61,14 @@ export function Dashboard({ data, onNavigate, locale }) {
         </section>
         <section className="panel activity-panel">
           <div className="panel-heading"><div><h2>{t("Today’s attendance")}</h2><p>{t("Morning batch check-in")}</p></div><button className="icon-button" aria-label={t("More attendance options")}><MoreHorizontal size={19} /></button></div>
-          <div className="attendance-score"><span>92%</span><small>{t("of 79 cadets")}</small><span className="score-trend"><ArrowUpRight size={14} /> 4.2%</span></div>
-          <div className="progress-track"><span style={{ width: "92%" }} /></div>
-          <div className="attendance-breakdown"><span><i className="legend-dot green" /> {t("Present")} <b>73</b></span><span><i className="legend-dot pale" /> {t("Absent")} <b>06</b></span></div>
+          <div className="attendance-score"><span>{attendanceToday.rate}</span><small>{t("of")} {attendanceToday.total} {t("cadets")}</small><span className="score-trend"><ArrowUpRight size={14} /> {attendanceToday.trend}</span></div>
+          <div className="progress-track"><span style={{ width: attendanceToday.rate }} /></div>
+          <div className="attendance-breakdown"><span><i className="legend-dot green" /> {t("Present")} <b>{attendanceToday.present}</b></span><span><i className="legend-dot pale" /> {t("Absent")} <b>{attendanceToday.absent}</b></span></div>
           <div className="divider" />
           <div className="subheading-row"><span>{t("Recently checked in")}</span><button className="text-button" onClick={() => onNavigate("Class Attendance")}>{t("See all")}</button></div>
           <div className="checkin-list">
-            {data.students.slice(0, 4).map((student, index) => (
-              <div className="checkin-row" key={student.id}><Avatar {...student} /><div className="checkin-name"><b>{student.name}</b><small>{t(index < 2 ? "Alpha Morning" : "Bravo Evening")}</small></div><span className="checkin-time">{["06:02", "06:05", "06:11", "06:14"][index]} AM</span></div>
+            {recentCheckins.map(({ student, batch, time }) => (
+              <div className="checkin-row" key={student.id}><Avatar {...student} /><div className="checkin-name"><b>{student.name}</b><small>{t(batch)}</small></div><span className="checkin-time">{time} AM</span></div>
             ))}
           </div>
         </section>
@@ -74,7 +82,7 @@ export function Dashboard({ data, onNavigate, locale }) {
         </section>
         <section className="panel exam-panel">
           <div className="panel-heading"><div><h2>{t("Coming up")}</h2><p>{t("Academy schedule")}</p></div><button className="icon-button" aria-label={t("More schedule options")}><MoreHorizontal size={19} /></button></div>
-          <div className="event-card"><div className="event-date"><span>{t("DEC")}</span><b>06</b></div><div className="event-content"><b>{t("Weekly Mock Test · 08")}</b><span><Clock3 size={13} /> {t("Sunday, 10:00 AM · 60 min")}</span><span><Users size={13} /> {t("64 cadets enrolled")}</span></div><button aria-label={t("View examinations")} onClick={() => onNavigate("Examinations")}><ArrowRight size={16} /></button></div>
+          <div className="event-card"><div className="event-date"><span>{t(upcomingExam.month)}</span><b>{upcomingExam.day}</b></div><div className="event-content"><b>{t(upcomingExam.name)}</b><span><Clock3 size={13} /> {t(upcomingExam.schedule)}</span><span><Users size={13} /> {t(upcomingExam.enrolled)}</span></div><button aria-label={t("View examinations")} onClick={() => onNavigate("Examinations")}><ArrowRight size={16} /></button></div>
           <div className="exam-foot"><span><i className="pulse-dot" /> {t("Registration open")}</span><button className="text-button" onClick={() => onNavigate("Examinations")}>{t("Manage exams")}</button></div>
         </section>
       </div>

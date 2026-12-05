@@ -1,36 +1,50 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { getDataSnapshot, subscribeToData } from "../storage/index.js";
 
-export default function useCollection(service, user) {
-  const snapshot = useSyncExternalStore(subscribeToData, getDataSnapshot, getDataSnapshot);
+export default function useCollection(service, user, query = {}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [fetchedData, setFetchedData] = useState([]);
-  const data = useMemo(() => {
-    if (service.getAllSync) {
-      return user ? service.getForUserSync(user) : service.getAllSync();
-    }
-    return fetchedData;
-  }, [service, snapshot, user, fetchedData]);
+  const [result, setResult] = useState({ data: [], total: 0, unfilteredData: null, summary: null });
+  const stableQuery = useMemo(() => query, [JSON.stringify(query)]);
+
+  const snapshot = useSyncExternalStore(
+    service.subscribe,
+    service.getSnapshot,
+    service.getSnapshot,
+  );
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const loaded = user && service.getForUser
-        ? await service.getForUser(user)
-        : await service.getAll();
-      setFetchedData(loaded);
+      const loaded = await service.list({ ...stableQuery, user });
+      setResult({
+        data: loaded.data,
+        total: loaded.total,
+        unfilteredData: loaded.unfilteredData,
+        summary: loaded.summary,
+      });
     } catch (caughtError) {
       setError(caughtError);
     } finally {
       setLoading(false);
     }
-  }, [service, user]);
+  }, [service, stableQuery, user]);
 
   useEffect(() => {
     refresh();
-  }, [refresh]);
+  }, [refresh, snapshot]);
 
-  return { data, loading, error, refresh };
+  const actions = useMemo(() => ({
+    create: service.create,
+    update: service.update,
+    remove: service.remove,
+  }), [service]);
+
+  return {
+    ...result,
+    loading,
+    error,
+    refresh,
+    ...actions,
+  };
 }

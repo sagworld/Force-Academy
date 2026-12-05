@@ -4,7 +4,7 @@ import { Download } from "lucide-react";
 
 import { translate } from "../../../shared/i18n/index.js";
 
-import { getNoteFile } from "../../../shared/storage/index.js";
+import { getNoteAttachment } from "../services/noteService.js";
 
 
 
@@ -18,7 +18,7 @@ export function NoteDownloadLink({ attachment, locale }) {
     let objectUrl = "";
     setHref("");
     setError("");
-    getNoteFile(attachment.id)
+    getNoteAttachment(attachment.id)
       .then((file) => {
         if (!active) return;
         if (!file) {

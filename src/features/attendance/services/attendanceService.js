@@ -1,7 +1,12 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
-import { getDataSnapshot, updateStoredData } from "../../../shared/storage/index.js";
+import { updateStoredData } from "../../../shared/storage/index.js";
+import { apiClient } from "../../../services/apiClient.js";
 import { findStudentForUser } from "../../../shared/utils/identity.js";
 import { attendanceDateKey } from "../../../shared/utils/date.js";
+import { attendanceMapper } from "../mappers/attendanceMapper.js";
+import { mockDelay } from "../../../shared/utils/mockDelay.js";
+
+export const USE_MOCK = true;
 
 function selectAttendanceForUser(user, data) {
   const records = Array.isArray(data.attendance) ? data.attendance : [];
@@ -18,24 +23,33 @@ function selectAttendanceForUser(user, data) {
     : record.name === user?.name);
 }
 
-export function getAttendanceForUser(user) {
-  return selectAttendanceForUser(user, getDataSnapshot());
+export async function getAttendanceForUser(user) {
+  return attendanceService.getForUser(user);
 }
 
 export async function saveAttendanceRecords(date, markedRecords, scopedStudentIds) {
+  if (!USE_MOCK) {
+    return apiClient.post("attendance/records", { date, markedRecords, scopedStudentIds });
+  }
+  await mockDelay();
+  const savedRecords = markedRecords.map(attendanceMapper.toStored);
   updateStoredData((data) => ({
     ...data,
     attendance: [
       ...(data.attendance || []).filter((record) =>
         attendanceDateKey(record.date) !== date || !scopedStudentIds.includes(record.studentId)
       ),
-      ...markedRecords,
+      ...savedRecords,
     ],
   }));
-  return markedRecords;
+  return savedRecords.map(attendanceMapper.fromStored);
 }
 
-export const attendanceService = createCollectionService("attendance", selectAttendanceForUser);
+export const attendanceService = createCollectionService("attendance", selectAttendanceForUser, {
+  mapper: attendanceMapper,
+  useMock: USE_MOCK,
+  endpoint: "attendance",
+});
 export const getAttendance = attendanceService.getAll;
 export const getAttendanceById = attendanceService.getById;
 export const createAttendance = attendanceService.create;

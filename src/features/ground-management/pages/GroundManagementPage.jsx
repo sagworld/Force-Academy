@@ -4,13 +4,23 @@ import { useBatch } from "../../batches/index.js";
 import { useStudent } from "../../students/index.js";
 import { saveGroundLog, saveGroundTargets, useGroundLogs } from "../index.js";
 import { GroundManagement } from "../index.js";
+import { translate } from "../../../shared/i18n/index.js";
 
 export default function GroundManagementPage() {
   const { user } = useAuth();
   const { locale, search, setSearch, setToast } = useUI();
-  const { data: students } = useStudent(user);
-  const { data: batches } = useBatch(user);
-  const { entries, targets } = useGroundLogs(user);
+  const studentsState = useStudent(user);
+  const batchesState = useBatch(user);
+  const groundState = useGroundLogs(user);
+  const { data: students } = studentsState;
+  const { data: batches } = batchesState;
+  const { entries, targets } = groundState;
+  const t = (value) => translate(locale, value);
+
+  const error = studentsState.error || batchesState.error || groundState.error;
+  const loading = studentsState.loading || batchesState.loading || groundState.loading;
+  if (error) return <div className="content-area"><div className="form-error" role="alert">{t("Could not load ground management data. Please try again.")}</div></div>;
+  if (loading) return <div className="content-area" role="status">{t("Loading...")}</div>;
 
   async function saveEntry(entry) {
     try {

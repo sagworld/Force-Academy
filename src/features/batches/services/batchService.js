@@ -1,6 +1,6 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
-import { getDataSnapshot } from "../../../shared/storage/index.js";
 import { findStudentForUser } from "../../../shared/utils/identity.js";
+import { batchMapper } from "../mappers/batchMapper.js";
 
 function selectBatchesForUser(user, data) {
   const batches = Array.isArray(data.batches) ? data.batches : [];
@@ -13,11 +13,16 @@ function selectBatchesForUser(user, data) {
   return [];
 }
 
-export function getBatchesForUser(user) {
-  return selectBatchesForUser(user, getDataSnapshot());
+export async function getBatchesForUser(user) {
+  return batchService.getForUser(user);
 }
 
-export const batchService = createCollectionService("batches", selectBatchesForUser);
+export const USE_MOCK = true;
+export const batchService = createCollectionService("batches", selectBatchesForUser, {
+  mapper: batchMapper,
+  useMock: USE_MOCK,
+  endpoint: "batches",
+});
 export const getBatches = batchService.getAll;
 export const getBatchById = batchService.getById;
 export const createBatch = batchService.create;

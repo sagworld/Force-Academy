@@ -4,13 +4,23 @@ import { useBatch } from "../../batches/index.js";
 import { useStudent } from "../../students/index.js";
 import { useAttendance, saveAttendanceRecords } from "../index.js";
 import { ClassAttendance } from "../index.js";
+import { translate } from "../../../shared/i18n/index.js";
 
 export default function AttendancePage() {
   const { user } = useAuth();
   const { locale, setToast } = useUI();
-  const { data: students } = useStudent(user);
-  const { data: batches } = useBatch(user);
-  const { data: records } = useAttendance(user);
+  const studentsState = useStudent(user);
+  const batchesState = useBatch(user);
+  const attendanceState = useAttendance(user);
+  const { data: students } = studentsState;
+  const { data: batches } = batchesState;
+  const { data: records } = attendanceState;
+  const t = (value) => translate(locale, value);
+
+  const error = studentsState.error || batchesState.error || attendanceState.error;
+  const loading = studentsState.loading || batchesState.loading || attendanceState.loading;
+  if (error) return <div className="content-area"><div className="form-error" role="alert">{t("Could not load attendance. Please try again.")}</div></div>;
+  if (loading) return <div className="content-area" role="status">{t("Loading...")}</div>;
 
   async function saveAttendance(date, markedRecords, scopedStudentIds) {
     try {

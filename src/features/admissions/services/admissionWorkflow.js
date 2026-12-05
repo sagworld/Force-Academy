@@ -5,6 +5,8 @@ import {
   createAdmission, deleteAdmission, getAdmissionById, getAdmissions, updateAdmission,
 } from "./admissionService.js";
 
+const adminUser = { role: "admin" };
+
 function isSameApplicant(student, admission) {
   return (student.prn && admission.prn && student.prn === admission.prn)
     || (student.name?.trim().toLowerCase() === admission.name?.trim().toLowerCase()
@@ -12,12 +14,12 @@ function isSameApplicant(student, admission) {
 }
 
 export async function approveAdmission(admissionId) {
-  const admission = await getAdmissionById(admissionId);
+  const admission = await getAdmissionById(admissionId, { user: adminUser });
   if (!admission) throw new Error(`Admission not found: ${admissionId}`);
 
   const [students, admissions] = await Promise.all([
-    getStudents(),
-    getAdmissions(),
+    getStudents(adminUser),
+    getAdmissions(adminUser),
   ]);
   const prn = admission.prn || prnForRecord({ students, admissions }, admission);
   const existingStudent = students.find((student) => isSameApplicant(student, { ...admission, prn }));
@@ -42,7 +44,7 @@ export async function approveAdmission(admissionId) {
 }
 
 export async function saveAdmissionRecord(record, existingId) {
-  const [students, admissions] = await Promise.all([getStudents(), getAdmissions()]);
+  const [students, admissions] = await Promise.all([getStudents(adminUser), getAdmissions(adminUser)]);
   const savedRecord = {
     ...record,
     ...(existingId ? { id: existingId } : { prn: prnForRecord({ students, admissions }, record) }),

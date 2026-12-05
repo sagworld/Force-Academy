@@ -1,5 +1,6 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
 import { findStudentForUser } from "../../../shared/utils/identity.js";
+import { trainerMapper } from "../mappers/trainerMapper.js";
 
 function selectTrainersForUser(user, data) {
   const trainers = Array.isArray(data.trainers) ? data.trainers : [];
@@ -13,9 +14,14 @@ function selectTrainersForUser(user, data) {
   return [];
 }
 
-export const trainerService = createCollectionService("trainers", selectTrainersForUser);
-export function getTrainersForUser(user) {
-  return trainerService.getForUserSync(user);
+export const USE_MOCK = true;
+export const trainerService = createCollectionService("trainers", selectTrainersForUser, {
+  mapper: trainerMapper,
+  useMock: USE_MOCK,
+  endpoint: "trainers",
+});
+export async function getTrainersForUser(user) {
+  return trainerService.getForUser(user);
 }
 export const getTrainers = trainerService.getAll;
 export const getTrainerById = trainerService.getById;

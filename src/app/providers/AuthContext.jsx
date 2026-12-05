@@ -1,6 +1,9 @@
 import { createContext, useContext, useState } from "react";
 import { getStoredValue, removeStoredValue, setStoredValue } from "../../shared/storage/localStore.js";
-import { changePassword as changePasswordService } from "../../features/auth/index.js";
+import {
+  changePassword as changePasswordService,
+  clearAuthToken,
+} from "../../features/auth/index.js";
 
 const AuthContext = createContext(null);
 
@@ -24,6 +27,9 @@ export function AuthProvider({ children }) {
   function logoutUser() {
     setUser(null);
     removeStoredValue("veer-academy-user");
+    clearAuthToken().catch((error) => {
+      console.error("Could not clear the authentication token.", error);
+    });
   }
 
   function changePassword(role, username, currentPassword, nextPassword) {

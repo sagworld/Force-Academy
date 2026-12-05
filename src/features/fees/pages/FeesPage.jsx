@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../../app/providers/AuthContext.jsx";
 import { useUI } from "../../../app/providers/UIContext.jsx";
@@ -22,19 +22,32 @@ export default function FeesPage() {
   const { locale, search, setSearch, setToast } = useUI();
   const navigate = useNavigate();
   const t = (value) => translate(locale, value);
-  const { data: profiles } = useAcademyProfile(user);
-  const { data: batches } = useBatch(user);
-  const { data: trainers } = useTrainer(user);
-  const { data: students } = useStudent(user);
-  const { data: payments, loading, error } = usePayment(user);
-  const { studentFees, feeQrCode } = useFeeSettings(user);
   const [recordModal, setRecordModal] = useState(null);
+  const [filter, setFilter] = useState("All records");
+  const [currentPage, setCurrentPage] = useState(1);
+  const profilesState = useAcademyProfile(user);
+  const batchesState = useBatch(user);
+  const trainersState = useTrainer(user);
+  const studentsState = useStudent(user);
+  const query = { search, filter, page: currentPage, pageSize: 5 };
+  const paymentsState = usePayment(user, user.role === "student" ? {} : query);
+  const settingsState = useFeeSettings(user);
+  const { data: profiles } = profilesState;
+  const { data: batches } = batchesState;
+  const { data: trainers } = trainersState;
+  const { data: students } = studentsState;
+  const { data: payments, total } = paymentsState;
+  const { studentFees, feeQrCode } = settingsState;
   const writable = roleWritePages[user.role]?.includes("Fees & Payments");
   const profileName = profiles[0]?.name?.trim() || "Veer Defence Academy";
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, filter]);
+
   async function downloadReceipt(payment) {
-    const { student, pending } = getPaymentReceiptData(payment);
     try {
+      const { student, pending } = await getPaymentReceiptData(payment);
       await downloadFeeReceipt(payment, student, profileName, pending);
     } catch (caughtError) {
       console.error("Could not generate fee receipt PDF.", caughtError);
@@ -98,6 +111,13 @@ export default function FeesPage() {
     setToast(t("Print dialog opened — choose Save as PDF to export your report."));
   }
 
+  const pageError = paymentsState.error || settingsState.error
+    || (user.role === "admin" && (profilesState.error || batchesState.error || trainersState.error || studentsState.error));
+  const pageLoading = paymentsState.loading || settingsState.loading
+    || (user.role === "admin" && (profilesState.loading || batchesState.loading || trainersState.loading || studentsState.loading));
+  if (pageError) return <div className="content-area"><div className="form-error" role="alert">{t("Could not load fee records. Please try again.")}</div></div>;
+  if (pageLoading) return <div className="content-area" role="status">{t("Loading...")}</div>;
+
   if (user.role === "student") {
     return <StudentFeesPayments
       user={user}
@@ -109,9 +129,6 @@ export default function FeesPage() {
       locale={locale}
     />;
   }
-
-  if (error) return <div className="form-error" role="alert">{t("Could not load records. Please try again.")}</div>;
-  if (loading) return <div aria-live="polite">{t("Loading...")}</div>;
 
   return <>
     <div className="fees-page">
@@ -127,6 +144,13 @@ export default function FeesPage() {
       <DataPage
         page="Fees & Payments"
         records={payments}
+        total={total}
+        filter={filter}
+        setFilter={setFilter}
+        currentPage={currentPage}
+        setCurrentPage={setCurrentPage}
+        pageSize={5}
+        serverSide
         search={search}
         setSearch={setSearch}
         onAdd={() => setRecordModal({ record: null })}

@@ -15,6 +15,7 @@ export function Login({ onLogin, onChangePassword, locale, setLocale, academyNam
   const [confirmPassword, setConfirmPassword] = useState("");
   const [changeMode, setChangeMode] = useState(false);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
   function chooseRole(nextRole) {
     setRole(nextRole);
     setEmail(nextRole === "admin" ? "admin@veeracademy.in" : "");
@@ -24,20 +25,39 @@ export function Login({ onLogin, onChangePassword, locale, setLocale, academyNam
   }
   async function submit(event) {
     event.preventDefault();
-    const user = await authenticate(role, email, password);
-    if (!user) {
-      setError(t("The username or password is incorrect."));
-      return;
+    setLoading(true);
+    setError("");
+    try {
+      const user = await authenticate(role, email, password);
+      if (!user) {
+        setError(t("The username or password is incorrect."));
+        return;
+      }
+      onLogin(user);
+    } catch (caughtError) {
+      console.error("Could not sign in.", caughtError);
+      setError(t("Could not sign in right now. Please try again."));
+    } finally {
+      setLoading(false);
     }
-    onLogin(user);
   }
   async function submitPasswordChange(event) {
     event.preventDefault();
     if (newPassword.length < 6) { setError(t("Password must contain at least 6 characters.")); return; }
     if (newPassword !== confirmPassword) { setError(t("Passwords do not match.")); return; }
-    if (!await onChangePassword(role, email, password, newPassword)) {
-      setError(t("The username or password is incorrect."));
+    setLoading(true);
+    setError("");
+    try {
+      if (!await onChangePassword(role, email, password, newPassword)) {
+        setError(t("The username or password is incorrect."));
+        return;
+      }
+    } catch (caughtError) {
+      console.error("Could not change the password.", caughtError);
+      setError(t("Could not change the password right now. Please try again."));
       return;
+    } finally {
+      setLoading(false);
     }
     setPassword(newPassword);
     setNewPassword("");
@@ -59,7 +79,7 @@ export function Login({ onLogin, onChangePassword, locale, setLocale, academyNam
       <label className="field-label">{t("Password")}<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />{changeMode ? <button className="forgot-link" type="button" onClick={() => setChangeMode(false)}>{t("Back to sign in")}</button> : <button className="forgot-link" type="button" onClick={() => setChangeMode(true)}>{t("Change password")}</button>}</label>
       {changeMode && <><label className="field-label">{t("New password")}<input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label><label className="field-label">{t("Confirm new password")}<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label></>}
       {error && <div className="form-error">{error}</div>}
-      <button className="button button-dark login-submit" type="submit">{t(changeMode ? "Change password" : "Sign in")} <ArrowRight size={16} /></button>
+      <button className="button button-dark login-submit" type="submit" disabled={loading}>{t(loading ? "Loading..." : changeMode ? "Change password" : "Sign in")} <ArrowRight size={16} /></button>
     </form></div>
   </main>;
 }

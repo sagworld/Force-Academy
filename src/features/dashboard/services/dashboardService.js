@@ -11,27 +11,55 @@ import { getStudentsForUser } from "../../students/index.js";
 import { getTimetablesForUser } from "../../timetable/index.js";
 import { getTrainersForUser } from "../../trainers/index.js";
 import { getAcademyProfilesForUser } from "../../academy-profile/index.js";
+import { getDataSnapshot, subscribeToData } from "../../../shared/storage/index.js";
+import { apiClient } from "../../../services/apiClient.js";
+import { dashboardMapper } from "../mappers/dashboardMapper.js";
+import { dashboardMockData } from "../data/dashboardMockData.js";
 
-export function getDashboardData(user) {
-  const admissions = getAdmissionsForUser(user);
-  const attendance = getAttendanceForUser(user);
-  const batches = getBatchesForUser(user);
-  const feeQrCode = getFeeQrCodeForUser(user);
-  const groundLogs = getGroundLogsForUser(user);
-  const groundTargets = getGroundTargetsForUser(user);
-  const notices = getNoticesForUser(user);
-  const notes = getNotesForUser(user);
-  const examinations = getExaminationsForUser(user);
-  const payments = getPaymentsForUser(user);
-  const profile = getAcademyProfilesForUser(user);
-  const results = getResultsForUser(user);
-  const students = getStudentsForUser(user);
-  const studentFees = getStudentFeeAmountsForUser(user);
-  const timetable = getTimetablesForUser(user);
-  const trainers = getTrainersForUser(user);
-  return {
+export const USE_MOCK = true;
+
+export async function getDashboardData(user) {
+  if (!USE_MOCK) {
+    const response = await apiClient.get("dashboard");
+    return dashboardMapper.fromApi(response?.data ?? response);
+  }
+  const [
     admissions, attendance, batches, feeQrCode, groundLogs, groundTargets,
     notices, notes, examinations, payments, profile, results, students,
     studentFees, timetable, trainers,
-  };
+  ] = await Promise.all([
+    getAdmissionsForUser(user),
+    getAttendanceForUser(user),
+    getBatchesForUser(user),
+    getFeeQrCodeForUser(user),
+    getGroundLogsForUser(user),
+    getGroundTargetsForUser(user),
+    getNoticesForUser(user),
+    getNotesForUser(user),
+    getExaminationsForUser(user),
+    getPaymentsForUser(user),
+    getAcademyProfilesForUser(user),
+    getResultsForUser(user),
+    getStudentsForUser(user),
+    getStudentFeeAmountsForUser(user),
+    getTimetablesForUser(user),
+    getTrainersForUser(user),
+  ]);
+  const recentCheckins = students.slice(0, 4).map((student, index) => ({
+    student,
+    batch: index < 2 ? "Alpha Morning" : "Bravo Evening",
+    time: dashboardMockData.checkInTimes[index],
+  }));
+  return dashboardMapper.fromStored({
+    admissions, attendance, batches, feeQrCode, groundLogs, groundTargets,
+    notices, notes, examinations, payments, profile, results, students,
+    studentFees, timetable, trainers,
+    adminDashboard: { ...dashboardMockData, recentCheckins },
+  });
 }
+
+export const dashboardService = {
+  getDashboardData,
+  subscribe: subscribeToData,
+  getSnapshot: getDataSnapshot,
+};

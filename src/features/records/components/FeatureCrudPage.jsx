@@ -1,9 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { roleWritePages } from "../../../shared/constants/index.js";
 import { translate } from "../../../shared/i18n/index.js";
 import { prnForRecord } from "../../../shared/utils/index.js";
-import { deleteNoteFile, saveNoteFile } from "../../../shared/storage/index.js";
 import { useAuth } from "../../../app/providers/AuthContext.jsx";
 import { useUI } from "../../../app/providers/UIContext.jsx";
 import useCollection from "../../../shared/hooks/useCollection.js";
@@ -12,6 +11,7 @@ import { useStudent, CourseStudentsModal } from "../../students/index.js";
 import { useAdmission, saveAdmissionRecord } from "../../admissions/index.js";
 import { useBatch } from "../../batches/index.js";
 import { useTrainer } from "../../trainers/index.js";
+import { deleteNoteAttachment, saveNoteAttachment } from "../../notes/index.js";
 import { ExaminationModal } from "../../examinations/index.js";
 import { DataPage } from "./DataPage.jsx";
 import { RecordModal } from "./RecordModal.jsx";
@@ -22,14 +22,36 @@ export default function FeatureCrudPage({ page, service }) {
   const navigate = useNavigate();
   const navigateToPage = usePageNavigation();
   const t = (value) => translate(locale, value);
-  const { data: records, loading, error } = useCollection(service, user);
-  const { data: students } = useStudent(user);
-  const { data: admissions } = useAdmission(user);
-  const { data: batches } = useBatch(user);
-  const { data: trainers } = useTrainer(user);
+  const [filter, setFilter] = useState("All records");
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 5;
+  const query = {
+    search,
+    filter,
+    ...(page === "Notice Board" ? {} : { page: currentPage, pageSize }),
+    ...(page === "Notice Board" ? { includeSummary: true } : {}),
+  };
+  const recordsState = useCollection(service, user, query);
+  const studentsState = useStudent(user);
+  const admissionsState = useAdmission(user);
+  const batchesState = useBatch(user);
+  const trainersState = useTrainer(user);
+  const { data: records, total, unfilteredData, summary } = recordsState;
+  const { data: students } = studentsState;
+  const { data: admissions } = admissionsState;
+  const { data: batches } = batchesState;
+  const { data: trainers } = trainersState;
+  const loading = recordsState.loading || studentsState.loading || admissionsState.loading
+    || batchesState.loading || trainersState.loading;
+  const error = recordsState.error || studentsState.error || admissionsState.error
+    || batchesState.error || trainersState.error;
   const [recordModal, setRecordModal] = useState(null);
   const [courseOverview, setCourseOverview] = useState(null);
   const writable = roleWritePages[user.role]?.includes(page);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, filter]);
 
   async function saveRecord(record) {
     if (!writable) {
@@ -53,7 +75,7 @@ export default function FeatureCrudPage({ page, service }) {
       let savedRecord = record;
       if (page === "Notes") {
         const { noteFile, ...noteRecord } = record;
-        if (noteFile) await saveNoteFile(record.attachment.id, noteFile);
+        if (noteFile) await saveNoteAttachment(record.attachment.id, noteFile);
         savedRecord = noteRecord;
       }
 
@@ -79,7 +101,7 @@ export default function FeatureCrudPage({ page, service }) {
     if (!window.confirm(`${t("Delete")} "${record.name}"? ${t("This action cannot be undone.")}`)) return;
     if (page === "Notes" && record.attachment?.id) {
       try {
-        await deleteNoteFile(record.attachment.id);
+        await deleteNoteAttachment(record.attachment.id);
       } catch (caughtError) {
         console.error("Could not delete the notes file on this device.", caughtError);
         setToast(t("Could not delete the notes file on this device."));
@@ -107,6 +129,15 @@ export default function FeatureCrudPage({ page, service }) {
     <DataPage
       page={page}
       records={records}
+      total={total}
+      summaryRecords={unfilteredData}
+      summary={summary}
+      filter={filter}
+      setFilter={setFilter}
+      currentPage={currentPage}
+      setCurrentPage={setCurrentPage}
+      pageSize={pageSize}
+      serverSide
       search={search}
       setSearch={setSearch}
       onAdd={() => setRecordModal({ record: null })}
