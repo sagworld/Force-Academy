@@ -1,0 +1,9 @@
+@media print {
+  .sidebar, .topbar, .app-footer, .page-intro > .button, .records-toolbar, .row-actions,
+  .table-pagination, .ranking-note > button, .mobile-menu { display: none !important; }
+  .main-shell, .sidebar-collapsed .main-shell { margin: 0; }
+  .content-area { max-width: none; padding: 0; }
+  body, .app-shell { background: white; }
+  .panel, .metric-card { box-shadow: none; break-inside: avoid; }
+  .data-table th, .data-table td { font-size: 9pt; }
+}
