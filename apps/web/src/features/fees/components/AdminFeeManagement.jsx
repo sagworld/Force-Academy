@@ -151,13 +151,15 @@ export function AdminFeeManagement({
   overview, payments, batches, search, onSearch, batchId, onBatchChange,
   feeStatus, onFeeStatusChange, page, total, onPageChange, onSaveFee,
   onSavePayment, onMarkPaid, onVoidPayment, onReceipt, onViewStudent,
-  students, locale,
+  students, feeQrUrl, onUploadFeeQr, onClearFeeQr, locale,
 }) {
   const t = (value) => translate(locale, value);
   const [feeValues, setFeeValues] = useState({});
   const [feeErrors, setFeeErrors] = useState({});
   const [paymentModal, setPaymentModal] = useState(null);
   const [voidTarget, setVoidTarget] = useState(null);
+  const [qrUploading, setQrUploading] = useState(false);
+  const [qrError, setQrError] = useState("");
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
@@ -166,6 +168,21 @@ export function AdminFeeManagement({
     if (rawValue !== "" && !/^\d+(?:\.\d{1,2})?$/.test(String(rawValue))) {
       setFeeErrors((current) => ({ ...current, [student.studentId]: t("Enter a valid amount with no more than two decimal places.") }));
       return;
+    }
+
+    async function uploadQr(event) {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      if (!file) return;
+      setQrUploading(true);
+      setQrError("");
+      try {
+        await onUploadFeeQr(file);
+      } catch (error) {
+        setQrError(error?.message || t("Could not upload the payment QR."));
+      } finally {
+        setQrUploading(false);
+      }
     }
     try {
       await onSaveFee(student.studentId, rawValue);
@@ -228,7 +245,29 @@ export function AdminFeeManagement({
         {payments.length === 0 && <tr><td className="empty-row" colSpan="7">{t("No payment records yet.")}</td></tr>}
       </tbody></table></div>
     </section>
-    <p className="student-empty-state">{t("Payment QR")}: {t("Available soon")}</p>
+    <section className="panel fee-plans-panel fee-qr-panel">
+      <div className="panel-heading"><div><h2>{t("Payment QR")}</h2><p>{t("Upload the QR image students can use for fee payments.")}</p></div></div>
+      <label className="field-label">{t("Payment QR image")}
+        <input type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" disabled={qrUploading} onChange={uploadQr} />
+        <span>{t("PNG, JPEG, or WEBP; maximum 1 MB.")}</span>
+      </label>
+      {qrUploading && <p role="status">{t("Uploading QR...")}</p>}
+      {qrError && <p className="form-error" role="alert">{qrError}</p>}
+      {feeQrUrl && <div className="person-cell">
+        <img src={feeQrUrl} alt={t("Academy fee payment QR code")} style={{ width: 180, height: 180, objectFit: "contain" }} />
+        <button type="button" className="button button-outline" disabled={qrUploading} onClick={async () => {
+          setQrUploading(true);
+          setQrError("");
+          try {
+            await onClearFeeQr();
+          } catch (error) {
+            setQrError(error?.message || t("Could not remove the payment QR."));
+          } finally {
+            setQrUploading(false);
+          }
+        }}>{t("Remove QR")}</button>
+      </div>}
+    </section>
     {paymentModal && <PaymentModal
       record={paymentModal.record}
       students={students}

@@ -4,6 +4,9 @@ import { registerAuthRoutes } from "./auth-routes.js";
 import { registerAdmissionRoutes } from "./admissions/routes.js";
 import { registerAttendanceRoutes } from "./attendance/routes.js";
 import { registerFeeRoutes } from "./fees/routes.js";
+import { registerFileRoutes } from "./files/routes.js";
+import { sweepR2Files } from "./files/service.js";
+import { registerNoteRoutes } from "./notes/routes.js";
 import { sessionMiddleware } from "./auth.js";
 import { errorResponse, handleApiError } from "./errors.js";
 import { registerMasterDataRoutes } from "./master-data/routes.js";
@@ -102,6 +105,8 @@ export function createApp(includeTestRoutes = false) {
   registerAdmissionRoutes(app);
   registerAttendanceRoutes(app);
   registerFeeRoutes(app);
+  registerFileRoutes(app);
+  registerNoteRoutes(app);
 
   app.notFound((context) => {
     const pathname = new URL(context.req.url).pathname;
@@ -124,7 +129,11 @@ const worker: ExportedHandler<WorkerBindings> = {
     return app.fetch(request, env, executionContext);
   },
   scheduled(_controller, env, executionContext) {
-    executionContext.waitUntil(deleteExpiredSessions(env.DB, new Date()));
+    const now = new Date();
+    executionContext.waitUntil(Promise.all([
+      deleteExpiredSessions(env.DB, now),
+      sweepR2Files(env.DB, env.FILES, now),
+    ]));
   },
 };
 

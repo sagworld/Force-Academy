@@ -277,6 +277,57 @@ export const payments = sqliteTable(
   ],
 );
 
+export const files = sqliteTable(
+  "files",
+  {
+    id: text("id").primaryKey(),
+    r2Key: text("r2_key").notNull(),
+    originalName: text("original_name").notNull(),
+    mime: text("mime").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: text("sha256").notNull(),
+    purpose: text("purpose", {
+      enum: ["note_attachment", "exam_attachment", "logo", "fee_qr", "student_photo"],
+    }).notNull(),
+    uploadedBy: text("uploaded_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+    status: text("status", { enum: ["pending", "active", "deleting"] }).notNull().default("pending"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("files_r2_key_unique").on(table.r2Key),
+    check("files_size_bytes_check", sql`${table.sizeBytes} > 0`),
+    check(
+      "files_purpose_check",
+      sql`${table.purpose} IN ('note_attachment', 'exam_attachment', 'logo', 'fee_qr', 'student_photo')`,
+    ),
+    check("files_status_check", sql`${table.status} IN ('pending', 'active', 'deleting')`),
+    index("files_status_idx").on(table.status),
+    index("files_created_at_idx").on(table.createdAt),
+  ],
+);
+
+export const notes = sqliteTable(
+  "notes",
+  {
+    id: text("id").primaryKey(),
+    title: text("title").notNull(),
+    subject: text("subject").notNull(),
+    description: text("description").notNull(),
+    status: text("status", { enum: ["Published", "Draft"] }).notNull().default("Draft"),
+    fileId: text("file_id").references(() => files.id, { onDelete: "set null" }),
+    createdBy: text("created_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    check("notes_status_check", sql`${table.status} IN ('Published', 'Draft')`),
+    index("notes_status_idx").on(table.status),
+    index("notes_created_by_idx").on(table.createdBy),
+    index("notes_file_id_idx").on(table.fileId),
+  ],
+);
+
 export const attendance = sqliteTable("attendance", {
   id: text("id").primaryKey(),
   studentId: text("student_id").notNull()

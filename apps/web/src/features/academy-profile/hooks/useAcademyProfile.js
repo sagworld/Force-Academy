@@ -27,6 +27,8 @@ export default function useAcademyProfile(user) {
 
   useEffect(() => {
     refresh();
+    window.addEventListener("academy-profile-updated", refresh);
+    return () => window.removeEventListener("academy-profile-updated", refresh);
   }, [refresh]);
 
   return { data, loading, error, refresh };

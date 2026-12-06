@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { Check, FileText, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { translate } from "../../../shared/i18n/index.js";
 import { localDateKey, parseFeeAmount, formatFeeAmount } from "../../../shared/utils/index.js";
+import { getFileContentUrl, uploadFile } from "../../../services/fileService.js";
 
 const API_BACKED_PAGES = new Set([
   "Courses", "Students", "Teachers & Trainers", "Batches & Classes",
@@ -24,11 +25,11 @@ export function RecordModal({
   const [selectedCourse, setSelectedCourse] = useState(initialCourse);
   const [selectedBatch, setSelectedBatch] = useState(initialBatch);
   const [selectedAudience, setSelectedAudience] = useState(initialAudience);
-  const [attachment, setAttachment] = useState(record?.attachment || null);
-  const [noteFile, setNoteFile] = useState(null);
   const [formError, setFormError] = useState("");
   const [forceRetry, setForceRetry] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [photoFileId, setPhotoFileId] = useState(record?.photoFileId ?? null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const isAdmission = page === "Admissions";
   const availableBatches = batches.filter((batch) => batch.courseId === selectedCourse);
 
@@ -44,7 +45,6 @@ export function RecordModal({
       "Ground Management": [["name", "Facility name"], ["type", "Activity type"], ["schedule", "Schedule"], ["capacity", "Capacity"], ["status", "Availability"]],
       "Fees & Payments": [["name", "Student name"], ["description", "Payment description"], ["amount", "Amount"], ["date", "Payment date"], ["status", "Payment status"]],
       "Teachers & Trainers": [["name", "Trainer name"], ...(!record ? [["loginId", "Login ID"]] : []), ["email", "Email"], ["phone", "Phone number"], ["roleTitle", "Role"], ["specialization", "Specialization"], ["status", "Availability"]],
-      Notes: [["name", "Notes title"], ["subject", "Subject"], ["status", "Status"]],
       Examinations: [["name", "Examination name"], ["subject", "Subject"], ["date", "Date and time"], ["duration", "Duration"], ["students", "Candidates"], ["status", "Status"]],
       "Results & Rankings": [["name", "Student name"], ["score", "Score"], ["percentile", "Percentile"], ["batch", "Batch"], ["status", "Performance"]],
     };
@@ -53,18 +53,15 @@ export function RecordModal({
 
   async function submit(event, force = false) {
     event.preventDefault();
-    if (page === "Notes" && !attachment?.id) {
-      setFormError(t("Please upload a notes file before saving."));
-      return;
-    }
-
     const values = Object.fromEntries(new FormData(event.currentTarget).entries());
     const updated = { ...record, ...values };
     if (page === "Students") {
       updated.joinedOn = values.joinedOn || localDateKey(new Date());
       updated.courseId = values.courseId || null;
       updated.batchId = values.batchId || null;
+      updated.photoFileId = photoFileId;
     }
+
     if (isAdmission) {
       const courseFee = values.courseFee === "" ? null : Number(values.courseFee);
       if (courseFee !== null && (!Number.isFinite(courseFee) || courseFee < 0)) {
@@ -110,8 +107,6 @@ export function RecordModal({
       updated.amount = formatFeeAmount(amount);
       updated.date = values.date || localDateKey(new Date());
     }
-    if (page === "Notes") updated.attachment = attachment;
-    if (page === "Notes" && noteFile) updated.noteFile = noteFile;
     if (page === "Teachers & Trainers") updated.color = record?.color || "sage";
     if (!record && !API_BACKED_PAGES.has(page)) {
       const name = values.name || "";
@@ -133,47 +128,20 @@ export function RecordModal({
     }
   }
 
-  function readQuestionAttachment(event) {
+  async function uploadStudentPhoto(event) {
     const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
     if (!file) return;
-    const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
-    const allowedExtensions = [".pdf", ".txt", ".md", ".doc", ".docx"];
-    const allowedTypes = [
-      "application/pdf",
-      "text/plain",
-      "text/markdown",
-      "application/msword",
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ];
-    const maxFileSize = page === "Notes" ? 1024 * 1024 * 1024 : 1024 * 1024;
-    if (!allowedExtensions.includes(extension) || (file.type && !allowedTypes.includes(file.type)) || file.size === 0 || file.size > maxFileSize) {
-      setFormError(t(page === "Notes" ? "Notes file must be PDF, TXT, Markdown, DOC, or DOCX and no larger than 1 GB." : "Question file must be PDF, TXT, Markdown, DOC, or DOCX and under 1 MB."));
-      event.currentTarget.value = "";
-      return;
+    setUploadingPhoto(true);
+    setFormError("");
+    try {
+      const uploaded = await uploadFile(file, "student_photo");
+      setPhotoFileId(uploaded.id);
+    } catch (error) {
+      setFormError(error?.message || t("Could not upload the student photo."));
+    } finally {
+      setUploadingPhoto(false);
     }
-    const safeName = file.name.replace(/[\\/:*?"<>|]+/g, "_").slice(0, 120);
-    if (page === "Notes") {
-      setNoteFile(file);
-      setAttachment({
-        id: record?.attachment?.id || globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
-        name: safeName,
-        type: file.type || "application/octet-stream",
-        size: file.size,
-      });
-      setFormError("");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== "string") {
-        setFormError(t("Could not read the question file."));
-        return;
-      }
-      setAttachment({ name: safeName, type: file.type || "application/octet-stream", size: file.size, data: reader.result });
-      setFormError("");
-    };
-    reader.onerror = () => setFormError(t("Could not read the question file."));
-    reader.readAsDataURL(file);
   }
 
   const entity = page === "Notice Board" ? "notice" : page === "Courses" ? "course" : page === "Students" ? "student" : page === "Teachers & Trainers" ? "trainer" : page === "Fees & Payments" ? "payment" : page === "Batches & Classes" ? "batch" : page === "Ground Management" ? "facility" : page === "Notes" ? "note" : page === "Academy Profile" ? "academy profile" : page === "Admissions" ? "application" : page === "Examinations" ? "examination" : "record";
@@ -194,7 +162,6 @@ export function RecordModal({
     "Ground Management": ["Available", "In use"],
     "Fees & Payments": ["Paid", "Overdue"],
     "Teachers & Trainers": ["On duty", "On leave"],
-    Notes: ["Published", "Draft"],
     Examinations: ["Upcoming", "Completed"],
     "Results & Rankings": ["Excellent", "Good"],
     }[page] || ["Active"];
@@ -209,7 +176,6 @@ export function RecordModal({
     "Ground Management": "Available",
     "Fees & Payments": "Paid",
     "Teachers & Trainers": "On duty",
-    Notes: "Published",
     Examinations: "Upcoming",
     "Results & Rankings": "Good",
   }[page] || "Active";
@@ -365,16 +331,22 @@ export function RecordModal({
         if (page === "Notice Board" && key === "batchId" && selectedAudience !== "batch") return null;
         return <label className="field-label" key={key}>{t(label)}{renderInput(key, label)}</label>;
       })}</div>
-      {page === "Notes" && <div className="question-attachment-editor">
-        <label className="field-label">{t("Upload notes file")}<input type="file" accept=".pdf,.txt,.md,.doc,.docx,application/pdf,text/plain,text/markdown,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={readQuestionAttachment} /></label>
-        <p>{t("Maximum upload size: 1 GB. Actual uploads may be limited by available browser storage.")}</p><p>{t("Store notes on this device only. Available browser storage may limit uploads, and notes will not sync to other devices.")}</p>
-        {attachment && <div className="question-attachment-preview"><FileText size={16} /><span title={attachment.name}>{attachment.name}</span><button type="button" className="button button-outline" onClick={() => { setAttachment(null); setNoteFile(null); setFormError(""); }}>{t("Remove file")}</button></div>}
+      {page === "Students" && <div className="question-attachment-editor">
+        <label className="field-label">{t("Student photo")}
+          <input type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" disabled={uploadingPhoto || isSaving} onChange={uploadStudentPhoto} />
+        </label>
+        <p>{t("PNG, JPEG, or WEBP; maximum 1 MB.")}</p>
+        {uploadingPhoto && <p role="status">{t("Uploading photo...")}</p>}
+        {photoFileId && <div className="question-attachment-preview">
+          <img src={getFileContentUrl(photoFileId)} alt={t("Student photo preview")} style={{ width: 52, height: 52, borderRadius: "50%", objectFit: "cover" }} />
+          <button type="button" className="button button-outline" disabled={isSaving || uploadingPhoto} onClick={() => setPhotoFileId(null)}>{t("Remove photo")}</button>
+        </div>}
       </div>}
       {formError && <div className="form-error" role="alert">{formError}</div>}
       <div className="modal-footer">
         <button type="button" className="button button-outline" onClick={onClose}>{t("Cancel")}</button>
         {forceRetry && <button type="submit" className="button button-outline" value="force" disabled={isSaving}>{t("Save anyway")}</button>}
-        <button type="submit" className="button button-dark" disabled={isSaving}><Check size={15} />{t(isSaving ? "Saving..." : page === "Notice Board" ? "Save notice" : page === "Admissions" ? (record ? "Save application" : "Add application") : record ? "Save changes" : "Add record")}</button>
+        <button type="submit" className="button button-dark" disabled={isSaving || uploadingPhoto}><Check size={15} />{t(isSaving ? "Saving..." : page === "Notice Board" ? "Save notice" : page === "Admissions" ? (record ? "Save application" : "Add application") : record ? "Save changes" : "Add record")}</button>
       </div>
     </form>
   </div>;

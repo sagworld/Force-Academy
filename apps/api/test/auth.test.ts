@@ -395,7 +395,7 @@ describe("B1b authentication and academy profile", () => {
     );
     const branding = await apiRequest("/api/v1/public/branding");
     await expect(branding.json()).resolves.toEqual({
-      data: { name: "Shaurya Career Academy", subtitle: "" },
+      data: { name: "Shaurya Career Academy", subtitle: "", hasLogo: false },
     });
 
     await expectRoleMatrix(
@@ -405,7 +405,7 @@ describe("B1b authentication and academy profile", () => {
     );
   });
 
-  it("allows only admins to update the profile and excludes file fields from writes", async () => {
+  it("allows only admins to update the profile and validates attached file references", async () => {
     const { actors } = getFixtures();
     const body = {
       name: "Shaurya Career Academy",

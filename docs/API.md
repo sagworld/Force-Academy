@@ -22,9 +22,10 @@ Base URL: `/api/v1`. Requests that change data must include the exact configured
 | `GET /auth/me` | Signed in | Returns the authenticated user and password-change state. |
 | `POST /auth/change-password` | Signed in | `{ "currentPassword": "...", "newPassword": "..." }`. |
 | `POST /users/:id/reset-password` | Admin | Returns a one-time temporary password. Linked student/trainer reset endpoints return `{ "data": { "loginId": "...", "temporaryPassword": "..." } }`. |
-| `GET /public/branding` | Public | Returns only the academy name and subtitle. |
+| `GET /public/branding` | Public | Returns academy name, subtitle, and `hasLogo`. |
+| `GET /public/branding/logo` | Public | Streams only the active academy logo; returns 404 when none is set. Cached for 5 minutes. |
 | `GET /academy-profile` | Signed in | Returns the academy profile. |
-| `PUT /academy-profile` | Admin | Updates editable profile fields; logo and QR identifiers are not editable. |
+| `PUT /academy-profile` | Admin | Updates profile fields and optionally attaches/clears `logoFileId` and `feeQrFileId`. Each ID must reference a pending file with the matching purpose. |
 
 `/auth/*` responses are marked `Cache-Control: no-store`. Passwords and password hashes are never included in audit details.
 
@@ -36,7 +37,7 @@ Base URL: `/api/v1`. Requests that change data must include the exact configured
 | Courses | `GET, POST /courses`; `GET, PUT, DELETE /courses/:id`; `POST /courses/:id/restore` | `name`, `defaultFeePaise`, `status` | Filter: `status`. Sort: `name`, `status`, `createdAt`. |
 | Trainers | `GET, POST /trainers`; `GET, PUT, DELETE /trainers/:id`; `POST /trainers/:id/restore`; `POST /trainers/:id/reset-password` | `name`, `email`, `phone`, `specialization`, `roleTitle`, `status`, `color`; create also requires `loginId` | Filter: `status`. Sort: `name`, `status`, `specialization`, `createdAt`. |
 | Batches | `GET, POST /batches`; `GET, PUT, DELETE /batches/:id`; `POST /batches/:id/restore` | `name`, `courseId`, `trainerId`, `scheduleText`, `status`, `feePaise` | Filters: `status`, `courseId`, `trainerId`. Sort: `name`, `status`, `courseName`, `createdAt`. |
-| Students | `GET, POST /students`; `GET, PUT, DELETE /students/:id`; `POST /students/:id/restore`; `POST /students/:id/reset-password` | `name`, `email`, `phone`, `parentPhone`, `courseId`, `batchId`, `status`, `joinedOn` | Filters: `status`, `courseId`, `batchId`. Sort: `name`, `prn`, `status`, `joinedOn`, `createdAt`. |
+| Students | `GET, POST /students`; `GET, PUT, DELETE /students/:id`; `POST /students/:id/restore`; `POST /students/:id/reset-password` | `name`, `email`, `phone`, `parentPhone`, `courseId`, `batchId`, `status`, `joinedOn`, `photoFileId` | Filters: `status`, `courseId`, `batchId`. Sort: `name`, `prn`, `status`, `joinedOn`, `createdAt`. |
 | Notices | `GET, POST /notices`; `GET, PUT, DELETE /notices/:id` | `title`, `description`, `audienceType`, `batchId`, `status`, `publishedOn` | Filters: `status`, `audienceType`, `batchId`. Sort: `title`, `status`, `publishedOn`, `createdAt`. |
 | Facilities | `GET, POST /facilities`; `GET, PUT, DELETE /facilities/:id` | `name`, `type`, `scheduleText`, `capacity`, `status` | Filters: `status`, `type`. Sort: `name`, `type`, `status`, `createdAt`. |
 | Timetable | `GET, POST /timetable`; `GET, PUT, DELETE /timetable/:id` | `title`, `activityType`, `batchId`, `trainerId`, `dayOfWeek`, `startTime`, `endTime`, `location`, `status` | Filters: `status`, `batchId`, `trainerId`, `dayOfWeek`. Sort: `title`, `dayOfWeek`, `startTime`, `status`, `createdAt`. |
@@ -76,7 +77,7 @@ Re-approving an application with an existing `studentId` is idempotent and retur
 
 ## Fees, payments, and receipts
 
-All amounts in API requests and responses are integer paise. The browser converts between paise and rupees in the fee mapper. Fee QR management is not available yet; it is planned for B6.
+All amounts in API requests and responses are integer paise. The browser converts between paise and rupees in the fee mapper.
 
 | Method and path | Access | Notes |
 | --- | --- | --- |
@@ -95,6 +96,48 @@ All amounts in API requests and responses are integer paise. The browser convert
 `Paid` means funds received and is the only status included in paid totals. `Pending` and `Overdue` are due records; `Void` is cancelled. Balance is `max(0, plan total - sum of Paid amounts)`. Without a plan, balance is `null`. Overpayment is permitted, recorded as `overpaidPaise`, and does not add a penalty. Receipt numbers use `SCA-YYYYMM-NNNN`, with the month determined by `paidOn` in the configured time zone and a per-month atomic counter.
 
 Only admins can manage fee plans and payments. Students can read only their own payments, plan, summary, and paid receipts. Teachers receive `404` for all fee endpoints. Successful fee-plan and payment mutations append `fee_plan_set`, `payment_created`, `payment_marked_paid`, and `payment_voided` audit events; audit details include IDs and amounts, not personal data.
+
+## Files and private object storage
+
+The only object-storage binding is the private R2 bucket `FILES`. Do not enable public bucket access, an `r2.dev` URL, or a public custom domain. File responses are streamed through the API after authorization.
+
+| Method and path | Access | Notes |
+| --- | --- | --- |
+| `POST /files` | Admin/teacher by purpose | Multipart fields: `file`, `purpose`. Purposes: `note_attachment`, `exam_attachment`, `logo`, `fee_qr`, `student_photo`. Returns `{ id, name, mime, sizeBytes, purpose }`; new files are pending. |
+| `GET /files/:id/content` | Signed-in, owning resource scope | Streams file content; unauthorized or out-of-scope files return 404. Documents use `Content-Disposition: attachment`; images use inline disposition. All private responses use `nosniff` and `private, no-store`. |
+
+Upload purpose permissions and limits:
+
+| Purpose | Upload roles | Maximum size | Allowed content |
+| --- | --- | --- | --- |
+| `note_attachment` | Admin, teacher | 25 MiB | PDF, TXT, MD, DOC, DOCX |
+| `exam_attachment` | Admin, teacher | 5 MiB | PDF, TXT, MD, DOC, DOCX |
+| `logo` | Admin | 1 MiB | PNG, JPEG, WEBP, GIF |
+| `fee_qr` | Admin | 1 MiB | PNG, JPEG, WEBP |
+| `student_photo` | Admin | 1 MiB | PNG, JPEG, WEBP |
+
+The server validates extension, declared MIME type, and file signature; TXT/MD must be valid UTF-8 without NUL bytes. Empty and oversized uploads are rejected. Object keys are random and never contain the original filename; the sanitized original name is retained only as metadata. Files become active when attached to a note, academy profile, or student. Replacing/clearing an attachment queues the old file for deletion. Daily cleanup removes up to 200 pending files older than one hour and up to 200 deleting files.
+
+Download scopes:
+
+- Pending files: uploader only.
+- Note attachments: admin; teacher for their own notes or any Published note; student for Published notes only.
+- Academy logo: any signed-in user and the public branding logo endpoint.
+- Fee QR: admin and students.
+- Student photo: admin; teacher when the student is in an assigned batch; the owning student.
+
+## Notes
+
+| Method and path | Access | Notes |
+| --- | --- | --- |
+| `GET /notes` | Signed in | Filters: `search`, `subject`, `status` (`Published`, `Draft`); paginated and sorted by allowlisted note fields. Admin sees all, teacher sees own plus Published, student sees Published notes with active attachments only. |
+| `GET /notes/:id` | Signed in | Uses the same role scope as the list; out-of-scope notes return 404. DTO includes an attachment object or `null` and a `canManage` flag for the current user. |
+| `POST /notes` | Admin, teacher | `{ title, subject, description, status?, fileId? }`. An attachment must be a pending `note_attachment` uploaded by the caller, unless the caller is admin. |
+| `PUT /notes/:id` | Admin, owning teacher | Non-empty partial update of note metadata and/or `fileId`; out-of-scope notes return 404. |
+| `PATCH /notes/:id/publication` | Admin, owning teacher | `{ published: boolean }`; audits publication changes. |
+| `DELETE /notes/:id` | Admin, owning teacher | Deletes the note and then its attached R2 object. If R2 deletion fails, the file remains queued for scheduled cleanup. |
+
+Profile and student updates accept `logoFileId`, `feeQrFileId`, and `photoFileId` respectively. The API validates both active attachment purpose and status; clients cannot set an R2 key or mark a file active.
 
 ## Attendance
 

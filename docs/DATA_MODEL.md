@@ -19,11 +19,12 @@ The app is JavaScript and has no runtime schema validator. The types below are i
 | Student fee settings | Map of `studentId -> number \| string` | Initially empty |
 | Payment QR | `feeQrCode: string` | Initially empty data URL/string |
 | Trainer | `id, name, initials, color, role, specialization, batches, status: string`; `email: string` optional | `TR-01`, `On duty` |
-| Note | `id, name, subject, status: string`; `attachment: {id,name,type,size} \| null`, dates/description optional | Initial collection empty |
+| Note | API row: `id, title, subject, description, status, file_id, created_by, created_at, updated_at` | Note attachment references a file row |
+| File metadata | API row: `id, r2_key, original_name, mime, size_bytes, sha256, purpose, uploaded_by, status, created_at, updated_at` | Object body is held in private R2; the key is never returned to clients |
 | Examination | `id, name, subject, date, students, duration, status: string`; `questionCount: number`, `questions: Question[]`, attachment optional | `EX-202`, `60 min`, Upcoming |
 | Question | `text: string`, `options: string[]`, `answer: string`; attachment `{name,type,size,data}` optional | Initial exam has three questions |
 | Result | `id, name, initials, color, score, percentile, batch, status: string`; `studentId, examinationId` optional | `RK-01`, `94 / 100`, `98.4%` |
-| Academy profile | `id, name, subtitle, address, phone, email: string` | Singleton API record |
+| Academy profile | `id, name, subtitle, address, phone, email, logo_file_id, fee_qr_file_id: string \| null` | Singleton API record; attached file purposes are validated |
 
 Courses are labels embedded in student/batch/admission records; there is no Course entity or service. Dashboard metrics and check-in times are demo-only data, not persisted entities.
 
@@ -68,7 +69,9 @@ These are values found in the initial seed and UI options, not enforced schema e
 | Student -> attendance/ground logs/results/payments | One student can have many entries; some records use `studentId`, others use name | No cascade; history retained. |
 | Student -> fee amount | Keyed map by student ID | Student deletion leaves the fee-map key. |
 | Examination -> results | No stable exam relation in the initial result records | Deleting an examination removes only that exam; existing results remain. |
-| Note -> attachment | Note attachment ID indexes one IndexedDB Blob/File | Note deletion removes attachment first; failure prevents note deletion. |
+| Note -> attachment | `notes.file_id` references an R2-backed `files` row | Note deletion removes the note and then its R2 object; failures leave a `deleting` row for scheduled retry. |
+| Academy profile -> logo/fee QR | `academy_profile.logo_file_id` and `fee_qr_file_id` reference file IDs | Replacing or clearing an attachment queues the old file for deletion. Only the active logo is public. |
+| Student -> photo | `students.photo_file_id` references a file ID | Replacing or clearing a photo queues the old file for deletion; reads are scoped through the student. |
 | Notice -> records | No references in the current model | Notice delete affects only the notice. |
 | Academy profile | Independent singleton-like array (initially one record) | No dependent records. |
 
@@ -82,7 +85,9 @@ erDiagram
   STUDENT ||--o{ RESULT : "name; optional studentId"
   BATCH ||--o{ TIMETABLE : "batch name"
   TRAINER ||--o{ TIMETABLE : "trainer name"
-  NOTE ||--o| NOTE_FILE : "attachment id"
+  NOTE }o--o| FILE : "file_id"
+  ACADEMY_PROFILE }o--o| FILE : "logo / fee QR"
+  STUDENT }o--o| FILE : "photo"
 ```
 
 There is no examination-to-result foreign key in the current shape. All diagram links are logical, inferred relations; most are not foreign keys in storage. See [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md) before choosing backend constraints.

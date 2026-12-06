@@ -3,7 +3,7 @@ import { translate } from "../../../shared/i18n/index.js";
 import { formatFeeAmount, displayPaymentDate } from "../../../shared/utils/index.js";
 import { StatusPill } from "../../../shared/components/ui/index.js";
 
-export function StudentFeesPayments({ summary, payments, onReceipt, locale }) {
+export function StudentFeesPayments({ summary, payments, feeQrUrl, onReceipt, locale }) {
   const t = (value) => translate(locale, value);
 
   return <div className="data-page student-fees-page">
@@ -15,7 +15,8 @@ export function StudentFeesPayments({ summary, payments, onReceipt, locale }) {
     </div>
     <div className="student-fee-grid">
       <section className="panel fee-qr-panel">
-        <div className="panel-heading"><div><h2>{t("Payment QR code")}</h2><p>{t("Available soon")}</p></div></div>
+        <div className="panel-heading"><div><h2>{t("Payment QR code")}</h2><p>{feeQrUrl ? t("Scan to make a fee payment.") : t("The academy has not added a payment QR code yet.")}</p></div></div>
+        {feeQrUrl && <img src={feeQrUrl} alt={t("Academy fee payment QR code")} style={{ width: 220, height: 220, objectFit: "contain" }} />}
       </section>
       <section className="panel student-fee-history">
         <div className="panel-heading"><div><h2>{t("Your payment history")}</h2><p>{t(summary?.feeStatus || "No plan")}</p></div></div>

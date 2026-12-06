@@ -6,6 +6,7 @@ import { useUI } from "../../../app/providers/UIContext.jsx";
 import { getPublicBranding } from "../services/authService.js";
 import { translate } from "../../../shared/i18n/index.js";
 import { Login } from "../index.js";
+import { publicLogoUrl } from "../../../services/fileService.js";
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -16,6 +17,7 @@ export default function LoginPage() {
   const t = (value) => translate(locale, value);
   const academyName = branding?.name?.trim() || "Academy Portal";
   const academySubtitle = branding?.subtitle?.trim() || "";
+  const academyLogo = branding?.hasLogo ? publicLogoUrl : "";
 
   useEffect(() => {
     let active = true;
@@ -49,5 +51,6 @@ export default function LoginPage() {
     setLocale={setLocale}
     academyName={academyName}
     academySubtitle={academySubtitle}
+    academyLogo={academyLogo}
   />;
 }

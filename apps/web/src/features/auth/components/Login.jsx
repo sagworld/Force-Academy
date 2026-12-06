@@ -10,6 +10,7 @@ export function Login({
   setLocale,
   academyName,
   academySubtitle,
+  academyLogo,
 }) {
   const t = (value) => translate(locale, value);
   const [identifier, setIdentifier] = useState("");
@@ -36,7 +37,7 @@ export function Login({
   return <main className="login-shell">
     <div className="login-left">
       <div className="login-brand">
-        <span className="brand-emblem"><Shield size={22} /></span>
+        <span className="brand-emblem">{academyLogo ? <img src={academyLogo} alt={`${academyName} logo`} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <Shield size={22} />}</span>
         <span className="login-brand-name">
           {academyName}{academySubtitle ? ` · ${academySubtitle}` : ""}
         </span>
@@ -64,7 +65,7 @@ export function Login({
       <div className="login-language"><LanguageSelect locale={locale} onChange={setLocale} /></div>
       <form className="login-form" onSubmit={submit}>
         <div className="mobile-login-brand">
-          <span className="brand-emblem"><Shield size={20} /></span>
+          <span className="brand-emblem">{academyLogo ? <img src={academyLogo} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <Shield size={20} />}</span>
           <b>{academyName}</b>
         </div>
         <div className="form-eyebrow">{t("WELCOME BACK")}</div>

@@ -5,6 +5,9 @@ import type { AppEnvironment, AuthenticatedUser } from "../bindings.js";
 import { auditInsertStatement } from "../audit.js";
 import { authenticatedUser, requireAuth, requireRole } from "../auth.js";
 import { ApiError } from "../errors.js";
+import {
+  activateFileStatement, assertAttachableFile, markFileDeletingStatement,
+} from "../files/service.js";
 import { createUserWithTempPassword, resetUserPassword } from "../users.js";
 import { scopeForResource, type MasterDataResource, type ScopePredicate } from "./policy.js";
 
@@ -69,6 +72,7 @@ const studentCreate = z.object({
   batchId: idValue.nullable().optional(),
   status: optionalStatus(["Active", "Inactive"]),
   joinedOn: isoDate,
+  photoFileId: idValue.nullable().optional(),
 }).strict();
 const studentUpdate = z.object({
   name: nonEmptyText(120).optional(),
@@ -79,6 +83,7 @@ const studentUpdate = z.object({
   batchId: idValue.nullable().optional(),
   status: optionalStatus(["Active", "Inactive"]),
   joinedOn: isoDate.optional(),
+  photoFileId: idValue.nullable().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0);
 
 const noticeCreate = z.object({
@@ -255,6 +260,7 @@ const configs: Record<MasterDataResource, ResourceConfig> = {
       batchId: "batch_id",
       status: "status",
       joinedOn: "joined_on",
+      photoFileId: "photo_file_id",
     },
     searchColumns: ["s.prn", "s.name", "s.email", "s.phone", "s.parent_phone", "c.name", "b.name"],
     sortColumns: { name: "s.name", prn: "s.prn", status: "s.status", joinedOn: "s.joined_on", createdAt: "s.created_at" },
@@ -571,6 +577,14 @@ async function createResource(
   const values = await parseBody(context, createSchemas[resource]);
   const user = authenticatedUser(context);
   await validateRelations(context.env.DB, resource, values);
+  const studentPhoto = resource === "students"
+    ? await assertAttachableFile(
+      context.env.DB,
+      (values.photoFileId as string | null | undefined) ?? null,
+      "student_photo",
+      user,
+    )
+    : null;
   const id = prefixedUlid(config.idPrefix);
   const actor = user.id;
   const pepper = context.env.PEPPER;
@@ -601,12 +615,14 @@ async function createResource(
       const now = new Date().toISOString();
       const studentValues = { ...values, prn };
       const insert = insertStudentStatement(context.env.DB, config, id, studentValues, now);
+      const beforeUserInsert: D1PreparedStatement[] = [insert];
+      if (studentPhoto) beforeUserInsert.push(activateFileStatement(context.env.DB, studentPhoto, now));
       const result = await createUserWithTempPassword(
         context.env.DB,
         { role: "student", loginId: prn, name: String(values.name), studentId: id },
         pepper,
         {
-          beforeUserInsert: [insert],
+          beforeUserInsert,
           afterUserInsert: [auditInsertStatement(context.env.DB, {
             actorUserId: actor, action: "created", entity: config.singular,
             entityId: id, ip: requestIp(context), at: now,
@@ -693,6 +709,17 @@ async function updateResource(
   const changes = await parseBody(context, updateSchemas[resource]);
   const merged = mergeValues(current, changes);
   await validateRelations(context.env.DB, resource, merged);
+  const photoChanged = resource === "students"
+    && Object.prototype.hasOwnProperty.call(changes, "photoFileId");
+  const studentPhoto = photoChanged
+    && changes.photoFileId !== current.photoFileId
+    ? await assertAttachableFile(
+      context.env.DB,
+      (changes.photoFileId as string | null | undefined) ?? null,
+      "student_photo",
+      user,
+    )
+    : null;
 
   if (resource === "timetable") {
     const forceValue = context.req.query("force");
@@ -718,6 +745,13 @@ async function updateResource(
       context.env.DB.prepare(`UPDATE ${config.table} SET ${assignments.join(", ")} WHERE id = ?`)
         .bind(...bindings),
     ];
+    if (studentPhoto && changes.photoFileId !== current.photoFileId) {
+      statements.push(activateFileStatement(context.env.DB, studentPhoto, at));
+    }
+    if (photoChanged && typeof current.photoFileId === "string"
+      && current.photoFileId !== changes.photoFileId) {
+      statements.push(markFileDeletingStatement(context.env.DB, current.photoFileId, at));
+    }
     if ((resource === "students" || resource === "trainers") && typeof changes.name === "string") {
       const userColumn = resource === "students" ? "student_id" : "trainer_id";
       statements.push(

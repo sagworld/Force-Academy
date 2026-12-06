@@ -32,6 +32,16 @@ type TestFixtures = Awaited<ReturnType<typeof resetDatabaseAndCreateUsers>>;
 let currentFixtures: TestFixtures | undefined;
 
 export const database = workerEnv.DB;
+export const files = workerEnv.FILES;
+
+async function clearTestFiles(): Promise<void> {
+  let cursor: string | undefined;
+  do {
+    const page = await workerEnv.FILES.list(cursor ? { cursor } : { limit: 1000 });
+    await Promise.all(page.objects.map((object) => workerEnv.FILES.delete(object.key)));
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+}
 
 export async function resetDatabaseAndCreateUsers(): Promise<{
   actors: MatrixActor[];
@@ -43,6 +53,7 @@ export async function resetDatabaseAndCreateUsers(): Promise<{
 }> {
   await database.batch([
     database.prepare("DELETE FROM sessions"),
+    database.prepare("DELETE FROM notes"),
     database.prepare("DELETE FROM attendance"),
     database.prepare("DELETE FROM payments"),
     database.prepare("DELETE FROM admissions"),
@@ -54,6 +65,7 @@ export async function resetDatabaseAndCreateUsers(): Promise<{
     database.prepare("DELETE FROM batches"),
     database.prepare("DELETE FROM trainers"),
     database.prepare("DELETE FROM courses"),
+    database.prepare("DELETE FROM files"),
     database.prepare("DELETE FROM users"),
     database.prepare("UPDATE counters SET value = 0 WHERE key = 'prn'"),
     database.prepare("UPDATE counters SET value = 0 WHERE key = 'adm'"),
@@ -62,6 +74,7 @@ export async function resetDatabaseAndCreateUsers(): Promise<{
       .prepare(
         `UPDATE academy_profile SET name = 'Shaurya Career Academy', subtitle = '',
          address = '', phone = '', email = '',
+         logo_file_id = NULL, fee_qr_file_id = NULL,
          settings = '{"resultThresholds":{"excellent":85,"good":60}}', updated_at = ?
          WHERE id = 1`,
       )
@@ -155,6 +168,7 @@ export async function resetDatabaseAndCreateUsers(): Promise<{
 }
 
 beforeEach(async () => {
+  await clearTestFiles();
   await applyD1Migrations(
     workerEnv.DB,
     JSON.parse(workerEnv.TEST_MIGRATIONS),

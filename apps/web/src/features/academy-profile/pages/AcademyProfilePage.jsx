@@ -4,6 +4,7 @@ import { useUI } from "../../../app/providers/UIContext.jsx";
 import { translate } from "../../../shared/i18n/index.js";
 import useAcademyProfile from "../hooks/useAcademyProfile.js";
 import { updateAcademyProfile } from "../services/academyProfileService.js";
+import { getFileContentUrl, uploadFile } from "../../../services/fileService.js";
 
 const emptyProfile = {
   name: "",
@@ -23,6 +24,8 @@ export default function AcademyProfilePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [retryable, setRetryable] = useState(false);
+  const [logoFileId, setLogoFileId] = useState(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
 
   useEffect(() => {
     if (!profile) return;
@@ -33,6 +36,7 @@ export default function AcademyProfilePage() {
       phone: profile.phone ?? "",
       email: profile.email ?? "",
     });
+    setLogoFileId(profile.logoFileId ?? null);
   }, [profile]);
 
   async function saveProfile(event) {
@@ -42,7 +46,7 @@ export default function AcademyProfilePage() {
     setError("");
     setRetryable(false);
     try {
-      await updateAcademyProfile(profile.id, form);
+      await updateAcademyProfile(profile.id, { ...form, logoFileId });
       await profileState.refresh();
       setToast(t("Profile updated successfully."));
     } catch (caughtError) {
@@ -50,6 +54,22 @@ export default function AcademyProfilePage() {
       setRetryable(caughtError?.retryable === true);
     } finally {
       setSaving(false);
+    }
+
+    async function uploadLogo(event) {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      if (!file) return;
+      setUploadingLogo(true);
+      setError("");
+      try {
+        const uploaded = await uploadFile(file, "logo");
+        setLogoFileId(uploaded.id);
+      } catch (caughtError) {
+        setError(caughtError instanceof Error ? caughtError.message : t("Could not upload the academy logo."));
+      } finally {
+        setUploadingLogo(false);
+      }
     }
   }
 
@@ -92,14 +112,19 @@ export default function AcademyProfilePage() {
             <input type="email" maxLength={254} value={form.email} disabled={!canEdit} onChange={(event) => setForm((value) => ({ ...value, email: event.target.value }))} required />
           </label>
           <label className="field-label">{t("Academy logo")}
-            <input type="file" accept="image/*" disabled />
-            <span>{t("Available soon")}</span>
+            <input type="file" accept=".png,.jpg,.jpeg,.webp,.gif,image/png,image/jpeg,image/webp,image/gif" disabled={!canEdit || uploadingLogo || saving} onChange={uploadLogo} />
+            <span>{t("PNG, JPEG, WEBP, or GIF; maximum 1 MB.")}</span>
+            {logoFileId && <span className="person-cell">
+              <img src={getFileContentUrl(logoFileId)} alt={t("Academy logo preview")} style={{ width: 48, height: 48, objectFit: "contain" }} />
+              {canEdit && <button type="button" className="button button-outline" disabled={saving} onClick={() => setLogoFileId(null)}>{t("Remove logo")}</button>}
+            </span>}
+            {uploadingLogo && <span role="status">{t("Uploading logo...")}</span>}
           </label>
         </div>
         {error && <div className="form-error" role="alert">{error}</div>}
         {retryable && <button className="forgot-link" type="button" onClick={() => saveProfile()}>{t("Retry")}</button>}
         {canEdit && <div className="modal-footer">
-          <button type="submit" className="button button-dark" disabled={saving}>
+          <button type="submit" className="button button-dark" disabled={saving || uploadingLogo}>
             {t(saving ? "Saving..." : "Save changes")}
           </button>
         </div>}

@@ -11,7 +11,6 @@ import { approveAdmission } from "../../admissions/index.js";
 import { useBatch } from "../../batches/index.js";
 import { useTrainer, resetTrainerPassword } from "../../trainers/index.js";
 import { useCourse } from "../../courses/index.js";
-import { deleteNoteAttachment, saveNoteAttachment } from "../../notes/index.js";
 import { ExaminationModal } from "../../examinations/index.js";
 import { getFeeSummary } from "../../fees/index.js";
 import { DataPage } from "./DataPage.jsx";
@@ -111,16 +110,9 @@ export default function FeatureCrudPage({ page, service }) {
     }
 
     try {
-      let savedRecord = record;
-      if (page === "Notes") {
-        const { noteFile, ...noteRecord } = record;
-        if (noteFile) await saveNoteAttachment(record.attachment.id, noteFile);
-        savedRecord = noteRecord;
-      }
-
       const saved = recordModal.record
-        ? await service.update(recordModal.record.id, savedRecord, options)
-        : await service.create(savedRecord, options);
+        ? await service.update(recordModal.record.id, record, options)
+        : await service.create(record, options);
       setRecordModal(null);
       await recordsState.refresh();
       if (saved?.credentials) setCredentials(saved.credentials);
@@ -163,14 +155,6 @@ export default function FeatureCrudPage({ page, service }) {
       ? `${action} "${record.name}"? ${t("You can restore this record later.")}`
       : `${action} "${record.name}"? ${t("This action cannot be undone.")}`;
     if (!window.confirm(confirmation)) return;
-    if (page === "Notes" && record.attachment?.id) {
-      try {
-        await deleteNoteAttachment(record.attachment.id);
-      } catch {
-        setToast(t("Could not delete the notes file on this device."));
-        return;
-      }
-    }
     try {
       await service.remove(record.id);
       await recordsState.refresh();

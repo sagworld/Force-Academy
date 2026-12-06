@@ -70,13 +70,15 @@ The bootstrap command prints its generated temporary password once. `npm run dev
 
 3. Copy the D1 ID returned by the create command into `env.production.d1_databases[0].database_id` in `apps/api/wrangler.jsonc`, replacing `REPLACE_AFTER_CREATE`. Never put the production ID in the unused staging block.
 
-4. Apply all pending production migrations (including `0001_counters.sql`, `0002_auth_profile.sql`, `0003_master_data.sql`, `0004_admissions.sql`, `0005_attendance.sql`, and `0006_fees_payments.sql`):
+4. Apply all pending production migrations (including `0001_counters.sql`, `0002_auth_profile.sql`, `0003_master_data.sql`, `0004_admissions.sql`, `0005_attendance.sql`, `0006_fees_payments.sql`, and `0007_files_notes.sql`):
 
    ```sh
    npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api/wrangler.jsonc --env production
    ```
 
 5. Confirm that the Worker custom domain is exactly `shauryaacademy.primesolutions.app`. Do not add a wildcard route or modify unrelated DNS records.
+
+6. In the Cloudflare dashboard, verify the `veer-academy-files-prod` R2 bucket has public access disabled, no `r2.dev` URL, and no public custom domain. The application serves files through authorized Worker routes; never make the bucket public.
 
 ## B2a master-data migration
 
@@ -117,6 +119,16 @@ npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api
 ```
 
 Migration `0006_fees_payments.sql` adds payment records, receipt and idempotency uniqueness, the payment indexes, and status/amount integrity checks. The command above targets only the production D1 database. Do not run it against staging.
+
+## B6 files and notes migration
+
+After reviewing `0007_files_notes.sql`, apply pending production migrations yourself with this pinned command. It applies any earlier unapplied migrations as required by Wrangler. Do not run this command from the assistant:
+
+```sh
+npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api/wrangler.jsonc --env production
+```
+
+Migration `0007_files_notes.sql` adds file metadata and notes. Before relying on uploads, verify in the Cloudflare dashboard that `veer-academy-files-prod` remains private, with public access disabled and no `r2.dev` URL or public custom domain.
 
 ## Production admin bootstrap
 

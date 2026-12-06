@@ -13,6 +13,9 @@ import {
   sessionCookie,
 } from "./auth.js";
 import { ApiError, errorResponse } from "./errors.js";
+import {
+  activateFileStatement, assertAttachableFile, markFileDeletingStatement,
+} from "./files/service.js";
 import { resetUserPassword } from "./users.js";
 
 const loginSchema = z
@@ -56,6 +59,8 @@ const updateProfileSchema = z
     address: z.string().trim().max(500),
     phone: z.string().trim().max(40),
     email: z.string().trim().max(254).email(),
+    logoFileId: z.string().trim().min(1).max(64).nullable().optional(),
+    feeQrFileId: z.string().trim().min(1).max(64).nullable().optional(),
     settings: profileSettingsSchema.optional(),
   })
   .strict();
@@ -358,10 +363,15 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
 
   app.get("/api/v1/public/branding", async (context) => {
     const profile = await context.env.DB.prepare(
-      "SELECT name, subtitle FROM academy_profile WHERE id = 1",
-    ).first<{ name: string; subtitle: string }>();
+      `SELECT name, subtitle, EXISTS (
+         SELECT 1 FROM files
+         WHERE files.id = academy_profile.logo_file_id
+           AND files.status = 'active' AND files.purpose = 'logo'
+       ) AS hasLogo
+       FROM academy_profile WHERE id = 1`,
+    ).first<{ name: string; subtitle: string; hasLogo: number }>();
     if (!profile) throw new Error("Academy profile seed row is missing");
-    return context.json({ data: profile });
+    return context.json({ data: { ...profile, hasLogo: profile.hasLogo === 1 } });
   });
 
   app.get("/api/v1/academy-profile", requireAuth, async (context) => {
@@ -377,14 +387,24 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
     const body = await parseBody(context, updateProfileSchema);
     const actor = authenticatedUser(context);
     const currentProfile = await context.env.DB.prepare(
-      "SELECT id, settings FROM academy_profile WHERE id = 1",
-    ).first<{ id: number; settings: string }>();
+      `SELECT id, settings, logo_file_id AS logoFileId, fee_qr_file_id AS feeQrFileId
+       FROM academy_profile WHERE id = 1`,
+    ).first<{ id: number; settings: string; logoFileId: string | null; feeQrFileId: string | null }>();
     if (!currentProfile) throw new Error("Academy profile seed row is missing");
+    const logoFile = body.logoFileId !== undefined && body.logoFileId !== currentProfile.logoFileId
+      ? await assertAttachableFile(context.env.DB, body.logoFileId, "logo", actor)
+      : null;
+    const feeQrFile = body.feeQrFileId !== undefined && body.feeQrFileId !== currentProfile.feeQrFileId
+      ? await assertAttachableFile(context.env.DB, body.feeQrFileId, "fee_qr", actor)
+      : null;
+    const logoFileId = body.logoFileId === undefined ? currentProfile.logoFileId : body.logoFileId;
+    const feeQrFileId = body.feeQrFileId === undefined ? currentProfile.feeQrFileId : body.feeQrFileId;
     const at = new Date().toISOString();
-    await context.env.DB.batch([
+    const statements = [
       context.env.DB.prepare(
         `UPDATE academy_profile
-         SET name = ?, subtitle = ?, address = ?, phone = ?, email = ?, settings = ?, updated_at = ?
+         SET name = ?, subtitle = ?, address = ?, phone = ?, email = ?, settings = ?,
+             logo_file_id = ?, fee_qr_file_id = ?, updated_at = ?
          WHERE id = 1`,
       ).bind(
         body.name,
@@ -393,18 +413,35 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
         body.phone,
         body.email,
         body.settings ? JSON.stringify(body.settings) : currentProfile.settings,
+        logoFileId,
+        feeQrFileId,
         at,
       ),
-      auditInsertStatement(context.env.DB, {
-        actorUserId: actor.id,
-        action: "profile_updated",
-        entity: "academy_profile",
-        entityId: "1",
-        details: { changed_fields: Object.keys(body) },
-        ip: requestIp(context),
-        at,
-      }),
-    ]);
+    ];
+    if (logoFile && logoFileId !== currentProfile.logoFileId) {
+      statements.push(activateFileStatement(context.env.DB, logoFile, at));
+    }
+    if (feeQrFile && feeQrFileId !== currentProfile.feeQrFileId) {
+      statements.push(activateFileStatement(context.env.DB, feeQrFile, at));
+    }
+    if (body.logoFileId !== undefined && currentProfile.logoFileId
+      && logoFileId !== currentProfile.logoFileId) {
+      statements.push(markFileDeletingStatement(context.env.DB, currentProfile.logoFileId, at));
+    }
+    if (body.feeQrFileId !== undefined && currentProfile.feeQrFileId
+      && feeQrFileId !== currentProfile.feeQrFileId) {
+      statements.push(markFileDeletingStatement(context.env.DB, currentProfile.feeQrFileId, at));
+    }
+    statements.push(auditInsertStatement(context.env.DB, {
+      actorUserId: actor.id,
+      action: "profile_updated",
+      entity: "academy_profile",
+      entityId: "1",
+      details: { changed_fields: Object.keys(body) },
+      ip: requestIp(context),
+      at,
+    }));
+    await context.env.DB.batch(statements);
     return context.json({ data: { ok: true } });
   });
 }

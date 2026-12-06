@@ -12,6 +12,8 @@ import {
   markPaymentPaid, setStudentFee, updatePayment, voidPayment, usePayment,
 } from "../index.js";
 import { AdminFeeManagement, StudentFeesPayments } from "../index.js";
+import { useAcademyProfile, updateAcademyProfile } from "../../academy-profile/index.js";
+import { uploadFile } from "../../../services/fileService.js";
 
 export default function FeesPage() {
   const { user } = useAuth();
@@ -31,6 +33,8 @@ export default function FeesPage() {
   const [summaryError, setSummaryError] = useState(null);
   const batchesState = useBatch(user, { page: 1, pageSize: 100 });
   const studentsState = useStudent(user, { page: 1, pageSize: 100 });
+  const profileState = useAcademyProfile(user);
+  const academyProfile = profileState.data[0] ?? null;
   const paymentsState = usePayment(user, {
     page: 1,
     pageSize: 100,
@@ -103,6 +107,27 @@ export default function FeesPage() {
     return result;
   }
 
+  async function handleFeeQrUpload(file) {
+    if (!academyProfile) throw new Error(t("Academy profile is unavailable."));
+    const uploaded = await uploadFile(file, "fee_qr");
+    await updateAcademyProfile(academyProfile.id, {
+      ...academyProfile,
+      feeQrFileId: uploaded.id,
+    });
+    await profileState.refresh();
+    setToast(t("Payment QR updated."));
+  }
+
+  async function handleFeeQrClear() {
+    if (!academyProfile) throw new Error(t("Academy profile is unavailable."));
+    await updateAcademyProfile(academyProfile.id, {
+      ...academyProfile,
+      feeQrFileId: null,
+    });
+    await profileState.refresh();
+    setToast(t("Payment QR removed."));
+  }
+
   async function handleSavePayment(values, idempotencyKey, existingRecord) {
     const payment = existingRecord
       ? await updatePayment(existingRecord.id, values)
@@ -142,10 +167,10 @@ export default function FeesPage() {
     }
   }
 
-  if (paymentsState.error || overviewError || summaryError || batchesState.error || studentsState.error) {
+  if (paymentsState.error || overviewError || summaryError || batchesState.error || studentsState.error || profileState.error) {
     return <div className="content-area"><div className="form-error" role="alert">{t("Could not load fee records. Please try again.")}</div></div>;
   }
-  if (paymentsState.loading || overviewLoading || summaryLoading || batchesState.loading || studentsState.loading) {
+  if (paymentsState.loading || overviewLoading || summaryLoading || batchesState.loading || studentsState.loading || profileState.loading) {
     return <div className="content-area" role="status">{t("Loading...")}</div>;
   }
 
@@ -153,6 +178,7 @@ export default function FeesPage() {
     return <StudentFeesPayments
       summary={summary}
       payments={paymentsState.data}
+      feeQrUrl={academyProfile?.feeQr || ""}
       onReceipt={downloadReceipt}
       locale={locale}
     />;
@@ -174,6 +200,9 @@ export default function FeesPage() {
       total={overviewTotal}
       onPageChange={setCurrentPage}
       onSaveFee={handleSaveFee}
+      feeQrUrl={academyProfile?.feeQr || ""}
+      onUploadFeeQr={handleFeeQrUpload}
+      onClearFeeQr={handleFeeQrClear}
       onSavePayment={handleSavePayment}
       onMarkPaid={handleMarkPaid}
       onVoidPayment={handleVoidPayment}

@@ -1,15 +1,10 @@
 import useCollection from "../../../shared/hooks/useCollection.js";
 import { noteService } from "../services/noteService.js";
-import {
-  deleteNoteAttachment, getNoteAttachment, publishNote, saveNoteAttachment,
-} from "../services/noteService.js";
+import { publishNote } from "../services/noteService.js";
 
-export default function useNote(user) {
+export default function useNote(user, query = {}) {
   return {
-    ...useCollection(noteService, user),
-    getNoteAttachment,
-    saveNoteAttachment,
-    deleteNoteAttachment,
+    ...useCollection(noteService, user, query),
     publishNote,
   };
 }

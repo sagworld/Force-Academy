@@ -26,6 +26,15 @@ export async function updateAcademyProfile(_id, record) {
     phone: record.phone,
     email: record.email,
   };
+  if (Object.prototype.hasOwnProperty.call(record, "logoFileId")) {
+    body.logoFileId = record.logoFileId;
+  }
+  if (Object.prototype.hasOwnProperty.call(record, "feeQrFileId")) {
+    body.feeQrFileId = record.feeQrFileId;
+  }
   const response = await apiClient.put("academy-profile", body);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("academy-profile-updated"));
+  }
   return response?.data ?? response;
 }
