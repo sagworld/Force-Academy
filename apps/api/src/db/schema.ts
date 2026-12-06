@@ -191,6 +191,53 @@ export const students = sqliteTable("students", {
   index("students_archived_at_idx").on(table.archivedAt),
 ]);
 
+export const admissions = sqliteTable("admissions", {
+  id: text("id").primaryKey(),
+  code: text("code").notNull(),
+  name: text("name").notNull(),
+  phone: text("phone").notNull(),
+  email: text("email"),
+  parentPhone: text("parent_phone"),
+  courseId: text("course_id").references(() => courses.id, { onDelete: "set null" }),
+  batchId: text("batch_id").references(() => batches.id, { onDelete: "set null" }),
+  courseFeePaise: integer("course_fee_paise"),
+  status: text("status", {
+    enum: ["New", "Reviewing", "Approved", "Not Approved"],
+  }).notNull().default("New"),
+  appliedOn: text("applied_on").notNull(),
+  studentId: text("student_id").references(() => students.id, { onDelete: "set null" }),
+  decidedBy: text("decided_by").references(() => users.id, { onDelete: "set null" }),
+  decidedAt: text("decided_at"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check(
+    "admissions_status_check",
+    sql`${table.status} IN ('New', 'Reviewing', 'Approved', 'Not Approved')`,
+  ),
+  check(
+    "admissions_course_fee_paise_check",
+    sql`${table.courseFeePaise} IS NULL OR ${table.courseFeePaise} >= 0`,
+  ),
+  uniqueIndex("admissions_code_unique").on(table.code),
+  index("admissions_status_idx").on(table.status),
+  index("admissions_student_id_idx").on(table.studentId),
+  index("admissions_course_id_idx").on(table.courseId),
+  index("admissions_batch_id_idx").on(table.batchId),
+]);
+
+export const feePlans = sqliteTable("fee_plans", {
+  studentId: text("student_id").primaryKey()
+    .references(() => students.id, { onDelete: "cascade" }),
+  totalPaise: integer("total_paise").notNull(),
+  updatedBy: text("updated_by").notNull()
+    .references(() => users.id, { onDelete: "restrict" }),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("fee_plans_total_paise_check", sql`${table.totalPaise} >= 0`),
+]);
+
 export const notices = sqliteTable("notices", {
   id: text("id").primaryKey(),
   title: text("title").notNull(),

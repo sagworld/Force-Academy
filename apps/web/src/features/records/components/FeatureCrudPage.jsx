@@ -7,7 +7,7 @@ import { useUI } from "../../../app/providers/UIContext.jsx";
 import useCollection from "../../../shared/hooks/useCollection.js";
 import usePageNavigation from "../../../shared/hooks/usePageNavigation.js";
 import { useStudent, CourseStudentsModal, resetStudentPassword } from "../../students/index.js";
-import { useAdmission, saveAdmissionRecord } from "../../admissions/index.js";
+import { approveAdmission } from "../../admissions/index.js";
 import { useBatch } from "../../batches/index.js";
 import { useTrainer, resetTrainerPassword } from "../../trainers/index.js";
 import { useCourse } from "../../courses/index.js";
@@ -20,7 +20,7 @@ import { CredentialsModal } from "./CredentialsModal.jsx";
 const LOOKUP_QUERY = { page: 1, pageSize: 100 };
 const API_BACKED_PAGES = new Set([
   "Courses", "Students", "Teachers & Trainers", "Batches & Classes",
-  "Notice Board", "Ground Management", "Timetable",
+  "Notice Board", "Ground Management", "Timetable", "Admissions",
 ]);
 const ARCHIVABLE_PAGES = new Set(["Courses", "Students", "Teachers & Trainers", "Batches & Classes"]);
 
@@ -34,6 +34,7 @@ export default function FeatureCrudPage({ page, service }) {
   const [currentPage, setCurrentPage] = useState(1);
   const [showArchived, setShowArchived] = useState(false);
   const [recordModal, setRecordModal] = useState(null);
+  const [approvalConflict, setApprovalConflict] = useState(null);
   const [courseOverview, setCourseOverview] = useState(null);
   const [credentials, setCredentials] = useState(null);
   const [navigateAfterCredentials, setNavigateAfterCredentials] = useState(false);
@@ -50,17 +51,15 @@ export default function FeatureCrudPage({ page, service }) {
   };
   const recordsState = useCollection(service, user, query);
   const studentsState = useStudent(user, LOOKUP_QUERY);
-  const admissionsState = useAdmission(user, LOOKUP_QUERY);
   const batchesState = useBatch(user, LOOKUP_QUERY);
   const trainersState = useTrainer(user, LOOKUP_QUERY);
   const coursesState = useCourse(user, LOOKUP_QUERY);
   const { data: records, total, unfilteredData, summary } = recordsState;
   const { data: students } = studentsState;
-  const { data: admissions } = admissionsState;
   const { data: batches } = batchesState;
   const { data: trainers } = trainersState;
   const { data: courses } = coursesState;
-  const dependencies = [studentsState, admissionsState, batchesState, trainersState, coursesState];
+  const dependencies = [studentsState, batchesState, trainersState, coursesState];
   const loading = recordsState.loading || dependencies.some((state) => state.loading);
   const error = recordsState.error || dependencies.find((state) => state.error)?.error;
   const writable = apiBacked
@@ -78,22 +77,6 @@ export default function FeatureCrudPage({ page, service }) {
     }
 
     try {
-      if (page === "Admissions") {
-        const result = await saveAdmissionRecord(record, recordModal.record?.id, { courses, batches });
-        setRecordModal(null);
-        if (result?.credentials) {
-          setCredentials(result.credentials);
-          setNavigateAfterCredentials(record.status?.toLowerCase() === "approved");
-          setToast(t("Application approved and moved to Student directory."));
-        } else if (record.status?.toLowerCase() === "approved") {
-          setToast(t("Application approved and moved to Student directory."));
-          navigateToPage("Students");
-        } else {
-          setToast(t(recordModal.record ? "Record updated successfully." : "New record added successfully."));
-        }
-        return;
-      }
-
       let savedRecord = record;
       if (page === "Notes") {
         const { noteFile, ...noteRecord } = record;
@@ -111,6 +94,27 @@ export default function FeatureCrudPage({ page, service }) {
     } catch (caughtError) {
       if (apiBacked) throw caughtError;
       setToast(t("Could not save this record. Please try again."));
+    }
+  }
+
+  async function approveRecord(record, force = false) {
+    try {
+      const result = await approveAdmission(record.id, { force });
+      setApprovalConflict(null);
+      await recordsState.refresh();
+      if (result?.credentials) {
+        setCredentials(result.credentials);
+        setNavigateAfterCredentials(true);
+      } else {
+        setToast(t("Student already created"));
+      }
+    } catch (caughtError) {
+      if (!force && caughtError?.status === 409
+        && caughtError?.details?.possibleDuplicateStudentId) {
+        setApprovalConflict({ record, error: caughtError });
+        return;
+      }
+      setToast(caughtError?.message || t("Could not approve this application. Please try again."));
     }
   }
 
@@ -219,11 +223,13 @@ export default function FeatureCrudPage({ page, service }) {
       onAdd={() => setRecordModal({ record: null })}
       onEdit={(record) => setRecordModal({ record })}
       onDelete={deleteRecord}
+      onApprove={page === "Admissions" ? (record) => approveRecord(record) : undefined}
       onRestore={restoreRecord}
       onResetPassword={["Students", "Teachers & Trainers"].includes(page) ? resetPassword : undefined}
       onAction={() => setRecordModal({ record: null })}
       onExport={exportReport}
       onView={(student) => navigate(`/students/${student.id}`)}
+      onViewStudent={(studentId) => navigate(`/students/${studentId}`)}
       onCourse={(course) => setCourseOverview(course)}
       onReceipt={() => {}}
       locale={locale}
@@ -255,5 +261,20 @@ export default function FeatureCrudPage({ page, service }) {
       locale={locale}
     />}
     {credentials && <CredentialsModal credentials={credentials} onClose={closeCredentials} locale={locale} />}
+    {approvalConflict && <div
+      className="modal-backdrop"
+      onMouseDown={(event) => event.target === event.currentTarget && setApprovalConflict(null)}
+    >
+      <section className="record-modal" role="dialog" aria-modal="true" aria-labelledby="admission-duplicate-heading">
+        <div className="modal-heading">
+          <div><span className="modal-kicker">{t("POSSIBLE DUPLICATE")}</span><h2 id="admission-duplicate-heading">{t("Possible duplicate student")}</h2></div>
+        </div>
+        <p>{t(approvalConflict.error.message)} ({approvalConflict.error.details.possibleDuplicateStudentId})</p>
+        <div className="modal-footer">
+          <button type="button" className="button button-outline" onClick={() => setApprovalConflict(null)}>{t("Cancel")}</button>
+          <button type="button" className="button button-dark" onClick={() => approveRecord(approvalConflict.record, true)}>{t("Create anyway")}</button>
+        </div>
+      </section>
+    </div>}
   </>;
 }

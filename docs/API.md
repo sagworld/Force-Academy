@@ -32,6 +32,7 @@ Base URL: `/api/v1`. Requests that change data must include the exact configured
 
 | Resource | Collection methods | Editable fields | List filters and sort fields |
 | --- | --- | --- | --- |
+| Admissions | `GET, POST /admissions`; `GET, PUT, DELETE /admissions/:id`; `POST /admissions/:id/approve` | `name`, `phone`, `email`, `parentPhone`, `courseId`, `batchId`, `courseFeePaise`, `status`, `appliedOn` | Admin only. Filter: `status`. Sort: `code`, `name`, `status`, `appliedOn`, `createdAt`, `updatedAt`, `courseName`. |
 | Courses | `GET, POST /courses`; `GET, PUT, DELETE /courses/:id`; `POST /courses/:id/restore` | `name`, `defaultFeePaise`, `status` | Filter: `status`. Sort: `name`, `status`, `createdAt`. |
 | Trainers | `GET, POST /trainers`; `GET, PUT, DELETE /trainers/:id`; `POST /trainers/:id/restore`; `POST /trainers/:id/reset-password` | `name`, `email`, `phone`, `specialization`, `roleTitle`, `status`, `color`; create also requires `loginId` | Filter: `status`. Sort: `name`, `status`, `specialization`, `createdAt`. |
 | Batches | `GET, POST /batches`; `GET, PUT, DELETE /batches/:id`; `POST /batches/:id/restore` | `name`, `courseId`, `trainerId`, `scheduleText`, `status`, `feePaise` | Filters: `status`, `courseId`, `trainerId`. Sort: `name`, `status`, `courseName`, `createdAt`. |
@@ -57,6 +58,21 @@ Base URL: `/api/v1`. Requests that change data must include the exact configured
 ```
 
 Trainer creation accepts a login ID and returns the analogous `credentials` object. Temporary passwords must not be stored or logged by clients.
+
+Admissions are admin-only, including reads. Their application code is server-generated as `ADM-` plus at least four digits. `courseId` and `batchId` may be null while an application is being reviewed; an active `courseId` is required for approval. `courseFeePaise` is optional and non-negative. `PUT` cannot approve an application: allowed status changes are `New` to `Reviewing`, `New` or `Reviewing` to `Not Approved`, and `Not Approved` to `Reviewing`. Approved admissions cannot be edited or deleted.
+
+`POST /admissions/:id/approve` creates a new student and linked login; it never merges or updates a possible duplicate. If a non-archived student has the same normalized name and phone, the API returns `409 CONFLICT` with `details.possibleDuplicateStudentId`. An admin may explicitly continue with `POST /admissions/:id/approve?force=true`. Approval returns the student's one-time credentials only on creation:
+
+```json
+{
+  "data": {
+    "student": { "id": "stu_01J...", "prn": "SCA0001", "name": "Aarav Sharma" },
+    "credentials": { "loginId": "SCA0001", "temporaryPassword": "..." }
+  }
+}
+```
+
+Re-approving an application with an existing `studentId` is idempotent and returns `credentials: null`. A positive application fee creates the student's initial `fee_plans` row; fee payments remain part of the later fees API.
 
 Example list request:
 

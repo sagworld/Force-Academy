@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnvironment, WorkerBindings } from "./bindings.js";
 import { registerAuthRoutes } from "./auth-routes.js";
+import { registerAdmissionRoutes } from "./admissions/routes.js";
 import { sessionMiddleware } from "./auth.js";
 import { errorResponse, handleApiError } from "./errors.js";
 import { registerMasterDataRoutes } from "./master-data/routes.js";
@@ -96,6 +97,7 @@ export function createApp(includeTestRoutes = false) {
 
   registerAuthRoutes(app);
   registerMasterDataRoutes(app);
+  registerAdmissionRoutes(app);
 
   app.notFound((context) => {
     const pathname = new URL(context.req.url).pathname;

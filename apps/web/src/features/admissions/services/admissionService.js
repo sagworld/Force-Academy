@@ -1,12 +1,9 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
+import { apiClient } from "../../../services/apiClient.js";
 import { admissionMapper } from "../mappers/admissionMapper.js";
 
-function selectAdmissionsForUser(user, data) {
-  return user?.role === "admin" && Array.isArray(data.admissions) ? data.admissions : [];
-}
-
-export const USE_MOCK = true;
-export const admissionService = createCollectionService("admissions", selectAdmissionsForUser, {
+export const USE_MOCK = false;
+export const admissionService = createCollectionService("admissions", null, {
   mapper: admissionMapper,
   useMock: USE_MOCK,
   endpoint: "admissions",
@@ -28,4 +25,9 @@ export async function updateAdmission(id, record) {
 }
 export async function deleteAdmission(id) {
   return admissionService.remove(id);
+}
+export async function approveAdmission(id, { force = false } = {}) {
+  const suffix = force ? "?force=true" : "";
+  const response = await apiClient.post(`admissions/${encodeURIComponent(id)}/approve${suffix}`, {});
+  return response?.data ?? response;
 }

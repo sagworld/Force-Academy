@@ -70,7 +70,7 @@ The bootstrap command prints its generated temporary password once. `npm run dev
 
 3. Copy the D1 ID returned by the create command into `env.production.d1_databases[0].database_id` in `apps/api/wrangler.jsonc`, replacing `REPLACE_AFTER_CREATE`. Never put the production ID in the unused staging block.
 
-4. Apply all pending production migrations (including `0001_counters.sql`, `0002_auth_profile.sql`, and `0003_master_data.sql`):
+4. Apply all pending production migrations (including `0001_counters.sql`, `0002_auth_profile.sql`, `0003_master_data.sql`, and `0004_admissions.sql`):
 
    ```sh
    npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api/wrangler.jsonc --env production
@@ -87,6 +87,16 @@ npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api
 ```
 
 This migration creates the courses, trainers, batches, students, notices, facilities, and timetable tables. Do not run this command from the assistant; run it yourself when ready to update production.
+
+## B3 admissions migration
+
+After reviewing `0004_admissions.sql`, apply pending production migrations yourself with this pinned command. It applies any earlier unapplied migrations as required by Wrangler. Do not run it from the assistant:
+
+```sh
+npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api/wrangler.jsonc --env production
+```
+
+Migration `0004_admissions.sql` adds the admissions and fee-plan tables and initializes the admission-code counter.
 
 ## Production admin bootstrap
 

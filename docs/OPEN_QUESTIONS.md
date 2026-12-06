@@ -3,7 +3,7 @@
 ## B2b transition behavior
 
 - Admin, teacher, and student accounts can now authenticate. The seven master-data features—courses, trainers, batches, students, notices, facilities, and timetable—read and write through the API. Server policies determine which records each role can see.
-- Admissions remain mock-backed until B3. Approving an application creates a real student and login through the students API, then shows the one-time credentials. Course and batch names are matched to active API records; if a match is unavailable, the created student may be unassigned.
+- B3 admissions now use the API and are admin-only. Application saves do not create or mutate students; approval creates a separate student and login, links the application, and displays one-time credentials. Possible duplicates require explicit admin force approval. See `docs/API.md` for the supported transitions and idempotency behavior.
 - Existing migrated collection data in `veer-academy-data` is intentionally left untouched for the B9 legacy export. New mock-feature changes are written to `veer-academy-data-v2`.
 - The signed-in academy profile still supports name, subtitle, address, phone, and email only. Logo and QR editing are not implemented.
 
@@ -28,7 +28,7 @@ These screens still use mock records and have not migrated their student or batc
 
 ## Domain model and remaining validations
 
-- Admissions still store course and batch names locally. Approval maps those names to active API IDs when possible; the admissions workflow itself is not migrated until B3.
+- Admissions now store optional API course and batch IDs. Approval requires an active course; a selected batch must belong to that course. Fee plans are created during approval only when the application contains a positive fee; payment behavior remains for the later fees phase.
 - Attendance uniqueness per student/date, fee currency/rounding/refunds, receipt sequencing, exam timing/attempt rules, and ranking/percentile calculations need authoritative server rules in B4–B8.
 - Exam duration is descriptive today; the client has no timer or persisted attempt. Browser tab-switch/copy restrictions can be bypassed and are not security controls.
 - File limits are inconsistent: notes allow up to 1 GiB, examination attachments up to 1 MiB, and the exam preview path has no common size cap. Define server-side MIME/size limits, malware scanning, storage, and retention.
