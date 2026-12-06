@@ -43,6 +43,8 @@ export async function resetDatabaseAndCreateUsers(): Promise<{
 }> {
   await database.batch([
     database.prepare("DELETE FROM sessions"),
+    database.prepare("DELETE FROM attendance"),
+    database.prepare("DELETE FROM payments"),
     database.prepare("DELETE FROM admissions"),
     database.prepare("DELETE FROM fee_plans"),
     database.prepare("DELETE FROM notices"),
@@ -55,6 +57,7 @@ export async function resetDatabaseAndCreateUsers(): Promise<{
     database.prepare("DELETE FROM users"),
     database.prepare("UPDATE counters SET value = 0 WHERE key = 'prn'"),
     database.prepare("UPDATE counters SET value = 0 WHERE key = 'adm'"),
+    database.prepare("DELETE FROM counters WHERE key LIKE 'receipt:%'"),
     database
       .prepare(
         `UPDATE academy_profile SET name = 'Shaurya Career Academy', subtitle = '',

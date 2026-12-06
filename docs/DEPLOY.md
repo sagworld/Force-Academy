@@ -70,7 +70,7 @@ The bootstrap command prints its generated temporary password once. `npm run dev
 
 3. Copy the D1 ID returned by the create command into `env.production.d1_databases[0].database_id` in `apps/api/wrangler.jsonc`, replacing `REPLACE_AFTER_CREATE`. Never put the production ID in the unused staging block.
 
-4. Apply all pending production migrations (including `0001_counters.sql`, `0002_auth_profile.sql`, `0003_master_data.sql`, and `0004_admissions.sql`):
+4. Apply all pending production migrations (including `0001_counters.sql`, `0002_auth_profile.sql`, `0003_master_data.sql`, `0004_admissions.sql`, `0005_attendance.sql`, and `0006_fees_payments.sql`):
 
    ```sh
    npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api/wrangler.jsonc --env production
@@ -97,6 +97,26 @@ npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api
 ```
 
 Migration `0004_admissions.sql` adds the admissions and fee-plan tables and initializes the admission-code counter.
+
+## B4 attendance migration
+
+After reviewing `0005_attendance.sql`, apply pending production migrations yourself with this pinned command. It applies any earlier unapplied migrations as required by Wrangler. Do not run it from the assistant:
+
+```sh
+npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api/wrangler.jsonc --env production
+```
+
+Migration `0005_attendance.sql` adds attendance records with unique student/date rows and the batch/date and student/date indexes.
+
+## B5 fees and payments migration
+
+After reviewing `0006_fees_payments.sql`, apply pending production migrations yourself with this pinned command. It applies any earlier unapplied migrations as required by Wrangler. Do not run this command from the assistant:
+
+```sh
+npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api/wrangler.jsonc --env production
+```
+
+Migration `0006_fees_payments.sql` adds payment records, receipt and idempotency uniqueness, the payment indexes, and status/amount integrity checks. The command above targets only the production D1 database. Do not run it against staging.
 
 ## Production admin bootstrap
 

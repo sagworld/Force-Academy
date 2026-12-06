@@ -72,7 +72,73 @@ Admissions are admin-only, including reads. Their application code is server-gen
 }
 ```
 
-Re-approving an application with an existing `studentId` is idempotent and returns `credentials: null`. A positive application fee creates the student's initial `fee_plans` row; fee payments remain part of the later fees API.
+Re-approving an application with an existing `studentId` is idempotent and returns `credentials: null`. A positive application fee creates the student's initial `fee_plans` row.
+
+## Fees, payments, and receipts
+
+All amounts in API requests and responses are integer paise. The browser converts between paise and rupees in the fee mapper. Fee QR management is not available yet; it is planned for B6.
+
+| Method and path | Access | Notes |
+| --- | --- | --- |
+| `GET /fees/payments` | Admin, owning student | Filters: `studentId`, `status` (`Paid`, `Pending`, `Overdue`, `Void`), `from`, `to`, `method`; pagination and sort fields: `studentName`, `prn`, `status`, `paidOn`, `dueOn`, `amountPaise`, `method`, `createdAt`. Includes `studentName` and `prn`. |
+| `GET /fees/payments/:id` | Admin, owning student | Out-of-scope and teacher reads return `404`. |
+| `POST /fees/payments` | Admin | `{ studentId, amountPaise, status, method, description, paidOn?, dueOn?, reference? }`. `amountPaise` must be positive. Send an `Idempotency-Key` header to make retries safe; the same key and body returns the existing payment, and a different body returns `409`. A `Paid` payment receives a server-generated receipt number; paid dates cannot be in the future in the configured time zone. |
+| `PUT /fees/payments/:id` | Admin | Only `Pending` and `Overdue` payments can be updated; editable fields are `amountPaise`, `dueOn`, `description`, and `method`. Paid records are immutable. |
+| `POST /fees/payments/:id/mark-paid` | Admin | `{ paidOn?, method, reference? }`; converts a due record into a payment received and calculates the receipt and post-payment balance. |
+| `POST /fees/payments/:id/void` | Admin | `{ reason }`, with a required 3–200 character reason. Void records do not count toward paid totals; a former paid record retains its receipt number, but its receipt endpoint is no longer available. Payments cannot be deleted. |
+| `GET /fees/payments/:id/receipt` | Admin, owning student | Paid records only. Returns `receiptNo`, `paidOn`, `amountPaise`, `method`, `reference`, `description`, `balanceAfterPaise`, nested student name/PRN/course/batch, and academy name/address/phone/email. |
+| `GET /fees/plans/:studentId` | Admin, owning student | Returns `{ studentId, totalPaise }`; `totalPaise` is `null` when no plan exists. |
+| `PUT /fees/plans/:studentId` | Admin | `{ totalPaise }`, a non-negative integer. |
+| `GET /fees/summary?studentId=...` | Admin, owning student | Returns `{ totalPaise, paidPaise, balancePaise, overpaidPaise, feeStatus, lastPaymentOn }`. `feeStatus` is `Paid up`, `Fee due`, or `No plan`. A missing plan has a `null` balance. |
+| `GET /fees/overview` | Admin | Filters: `batchId`, `search`, `feeStatus`; paginated and sorted student balances. The endpoint uses grouped joins and returns plan total, paid, balance, and fee status. |
+
+`Paid` means funds received and is the only status included in paid totals. `Pending` and `Overdue` are due records; `Void` is cancelled. Balance is `max(0, plan total - sum of Paid amounts)`. Without a plan, balance is `null`. Overpayment is permitted, recorded as `overpaidPaise`, and does not add a penalty. Receipt numbers use `SCA-YYYYMM-NNNN`, with the month determined by `paidOn` in the configured time zone and a per-month atomic counter.
+
+Only admins can manage fee plans and payments. Students can read only their own payments, plan, summary, and paid receipts. Teachers receive `404` for all fee endpoints. Successful fee-plan and payment mutations append `fee_plan_set`, `payment_created`, `payment_marked_paid`, and `payment_voided` audit events; audit details include IDs and amounts, not personal data.
+
+## Attendance
+
+Attendance records are unique per student and date. `batchId` records the batch at the time of marking, so moving or archiving a student does not remove historical attendance. Dates use `YYYY-MM-DD` in the configured `TIMEZONE` (currently `Asia/Kolkata`). Status values are `Present`, `Absent`, `Late`, and `Leave`.
+
+| Method and path | Access | Notes |
+| --- | --- | --- |
+| `GET /attendance` | Signed in | Filters: `date`, `from`, `to`, `batchId`, `studentId`, `status`; pagination and sort fields: `date`, `studentName`, `batchName`, `status`, `markedAt`, `createdAt`. Includes `studentName` and `batchName`. |
+| `GET /attendance/:id` | Signed in | Admins read all records, teachers read assigned batches, students read only themselves. Out-of-scope records return `404`. |
+| `GET /attendance/roster?batchId=...&date=YYYY-MM-DD` | Admin, assigned teacher | Returns active students for that batch and their status for that date, if already marked. An inaccessible batch returns `404`. |
+| `POST /attendance/batch-save` | Admin, assigned teacher | Saves 1–200 records in one JSON-backed upsert statement. Every student must be active in the selected batch. Future dates are rejected; teachers may edit dates from seven days ago through today. |
+| `PUT /attendance/:id` | Admin, assigned teacher | `{ "status": "Late" }`; teachers may edit only within the seven-day window. Out-of-scope records return `404`. |
+| `DELETE /attendance/:id` | Admin | Permanently deletes one record. |
+| `GET /attendance/summary` | Signed in | Optional filters: `batchId`, `studentId`, `from`, `to`; `groupBy=student` returns per-student counts. Students are restricted to themselves, teachers to assigned batches. Explicit out-of-scope filters return `404`. |
+
+Batch-save request:
+
+```json
+{
+  "date": "2026-12-03",
+  "batchId": "bat_01J...",
+  "records": [
+    { "studentId": "stu_01J...", "status": "Present" },
+    { "studentId": "stu_02J...", "status": "Late" }
+  ]
+}
+```
+
+Attendance summaries return `present`, `late`, `absent`, `leave`, and `total`. `percentage` is `round((present + late) / total * 100)` and is `null` when the total is zero. For example:
+
+```json
+{
+  "data": {
+    "present": 12,
+    "late": 2,
+    "absent": 3,
+    "leave": 1,
+    "total": 18,
+    "percentage": 78
+  }
+}
+```
+
+`attendance_saved` audits contain only `batchId`, `date`, record count, and whether an existing row was updated. `attendance_updated` records changed field names, and `attendance_deleted` has no personal data in its details.
 
 Example list request:
 

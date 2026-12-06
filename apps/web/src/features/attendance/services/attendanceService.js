@@ -1,52 +1,70 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
-import { updateStoredData } from "../../../shared/storage/index.js";
 import { apiClient } from "../../../services/apiClient.js";
-import { attendanceDateKey } from "../../../shared/utils/date.js";
 import { attendanceMapper } from "../mappers/attendanceMapper.js";
-import { mockDelay } from "../../../shared/utils/mockDelay.js";
 
-export const USE_MOCK = true;
+export const USE_MOCK = false;
 
-function selectAttendanceForUser(user, data) {
-  const records = Array.isArray(data.attendance) ? data.attendance : [];
-  return ["admin", "teacher", "student"].includes(user?.role) ? records : [];
+function queryString(values = {}) {
+  const params = new URLSearchParams();
+  Object.entries(values).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") {
+      params.set(key, String(value));
+    }
+  });
+  const query = params.toString();
+  return query ? `?${query}` : "";
 }
 
 export async function getAttendanceForUser(user) {
-  return attendanceService.getForUser(user);
+  return (await attendanceService.list({ user, page: 1, pageSize: 100 })).data;
 }
 
-export async function saveAttendanceRecords(date, markedRecords, scopedStudentIds) {
-  if (!USE_MOCK) {
-    return apiClient.post("attendance/records", { date, markedRecords, scopedStudentIds });
+export async function getAttendanceRoster(batchId, date) {
+  const response = await apiClient.get(
+    `attendance/roster${queryString({ batchId, date })}`,
+  );
+  if (!Array.isArray(response?.data)) {
+    throw new Error("The attendance roster response must contain a data array.");
   }
-  await mockDelay();
-  const savedRecords = markedRecords.map(attendanceMapper.toStored);
-  updateStoredData((data) => ({
-    ...data,
-    attendance: [
-      ...(data.attendance || []).filter((record) =>
-        attendanceDateKey(record.date) !== date || !scopedStudentIds.includes(record.studentId)
-      ),
-      ...savedRecords,
-    ],
-  }));
-  return savedRecords.map(attendanceMapper.fromStored);
+  return response.data.map(attendanceMapper.fromRoster);
 }
 
-export const attendanceService = createCollectionService("attendance", selectAttendanceForUser, {
+export async function getAttendanceSummary(filters = {}) {
+  const response = await apiClient.get(`attendance/summary${queryString(filters)}`);
+  return response?.data ?? response;
+}
+
+export async function saveAttendanceRecords(date, batchId, records) {
+  return apiClient.post("attendance/batch-save", {
+    date,
+    batchId,
+    records: records.map(({ studentId, status }) => ({ studentId, status })),
+  });
+}
+
+export async function getAttendanceList(options = {}) {
+  const response = await apiClient.get(`attendance${queryString(options)}`);
+  if (!Array.isArray(response?.data)) {
+    throw new Error("The attendance response must contain a data array.");
+  }
+  return response.data.map(attendanceMapper.fromApi);
+}
+
+export async function getAttendanceForStudent(studentId, options = {}) {
+  return getAttendanceList({ ...options, studentId });
+}
+
+export const attendanceService = createCollectionService("attendance", null, {
   mapper: attendanceMapper,
   useMock: USE_MOCK,
   endpoint: "attendance",
 });
+
 export async function getAttendance(user) {
   return attendanceService.getAll(user);
 }
 export async function getAttendanceById(id, options) {
   return attendanceService.getById(id, options);
-}
-export async function createAttendance(record) {
-  return attendanceService.create(record);
 }
 export async function updateAttendance(id, record) {
   return attendanceService.update(id, record);

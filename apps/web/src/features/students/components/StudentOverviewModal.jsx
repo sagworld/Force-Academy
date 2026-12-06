@@ -1,15 +1,47 @@
 
+import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { translate } from "../../../shared/i18n/index.js";
 
 import { Avatar, StatusPill } from "../../../shared/components/ui/index.js";
+import { getAttendanceForStudent, getAttendanceSummary } from "../../attendance/index.js";
+import { getFeeSummary, getPayments } from "../../fees/index.js";
+import { formatFeeAmount, displayPaymentDate } from "../../../shared/utils/fees.js";
 
-export function StudentOverviewModal({ student, data, onClose, locale }) {
+export function StudentOverviewModal({ student, data, user, onClose, locale }) {
   const t = (value) => translate(locale, value);
-  const attendanceRecords = (data.attendance || []).filter((record) => record.studentId === student.id);
+  const [attendanceRecords, setAttendanceRecords] = useState([]);
+  const [attendanceSummary, setAttendanceSummary] = useState(null);
+  const [feeSummary, setFeeSummary] = useState(null);
+  const [paymentRecords, setPaymentRecords] = useState([]);
+  const [attendanceError, setAttendanceError] = useState("");
   const groundRecord = (data.groundLogs || []).find((record) => record.studentId === student.id);
-  const paymentRecords = (data.payments || []).filter((record) => record.studentId === student.id);
-  const presentCount = attendanceRecords.filter((record) => ["Present", "Late"].includes(record.status)).length;
+  const presentCount = Number(attendanceSummary?.present ?? 0) + Number(attendanceSummary?.late ?? 0);
+
+  useEffect(() => {
+    let active = true;
+    setAttendanceRecords([]);
+    setAttendanceSummary(null);
+    setAttendanceError("");
+    Promise.all([
+      getAttendanceForStudent(student.id, { page: 1, pageSize: 5, sort: "date:desc" }),
+      getAttendanceSummary({ studentId: student.id }),
+      getFeeSummary(student.id),
+      getPayments(user, { studentId: student.id, page: 1, pageSize: 5, sort: "paidOn:desc" }),
+    ]).then(([records, summary, fees, payments]) => {
+      if (active) {
+        setAttendanceRecords(records);
+        setAttendanceSummary(summary);
+        setFeeSummary(fees);
+        setPaymentRecords(payments.data);
+      }
+    }).catch((error) => {
+      console.error("Could not load student attendance details.", error);
+      if (active) setAttendanceError(t("Could not load attendance details."));
+    });
+    return () => { active = false; };
+  }, [student.id, user, locale]);
+
   const details = [
     ["PRN Number", student.prn],
     ["Course", student.courseName || (student.courseId ? "Deleted course" : "—")],
@@ -30,10 +62,11 @@ export function StudentOverviewModal({ student, data, onClose, locale }) {
         <button type="button" className="icon-button" onClick={onClose} aria-label={t("Close dialog")}><X size={19} /></button>
       </div>
       <div className="student-overview-body">
+        {attendanceError && <p className="form-error" role="alert">{attendanceError}</p>}
         <div className="student-overview-stats">
-          <div><span>{t("Attendance")}</span><b>{student.attendance || "0%"}</b></div>
+          <div><span>{t("Attendance")}</span><b>{attendanceSummary?.percentage === null || attendanceSummary?.percentage === undefined ? "—" : `${attendanceSummary.percentage}%`}</b></div>
           <div><span>{t("Present days")}</span><b>{presentCount}</b></div>
-          <div><span>{t("Payment records")}</span><b>{paymentRecords.length}</b></div>
+          <div><span>{t("Fee status")}</span><b>{t(feeSummary?.feeStatus || "No plan")}</b></div>
         </div>
         <div className="student-overview-section">
           <h3>{t("Student details")}</h3>
@@ -41,15 +74,16 @@ export function StudentOverviewModal({ student, data, onClose, locale }) {
         </div>
         <div className="student-overview-section">
           <h3>{t("Recent attendance")}</h3>
-          {attendanceRecords.length ? <div className="student-overview-list">{attendanceRecords.slice(-5).reverse().map((record) => <div key={record.id}><span>{record.date} · {record.time}</span><StatusPill locale={locale}>{record.status}</StatusPill></div>)}</div> : <p className="student-overview-empty">{t("No attendance records yet.")}</p>}
+          {attendanceRecords.length ? <div className="student-overview-list">{attendanceRecords.map((record) => <div key={record.id}><span>{record.date || "—"}</span><StatusPill locale={locale}>{record.status}</StatusPill></div>)}</div> : <p className="student-overview-empty">{t("No attendance records yet.")}</p>}
         </div>
         <div className="student-overview-section">
           <h3>{t("Training record")}</h3>
           {groundRecord ? <div className="student-overview-grid"><div><span>{t("Running records")}</span><b>{groundRecord.runs?.length || 0}</b></div><div><span>{t("Shot-put throws")}</span><b>{groundRecord.shotPutThrows?.length || 0}</b></div><div><span>{t("Other activities")}</span><b>{groundRecord.otherActivities?.length || 0}</b></div></div> : <p className="student-overview-empty">{t("No training records yet.")}</p>}
         </div>
         <div className="student-overview-section">
-          <h3>{t("Payment history")}</h3>
-          {paymentRecords.length ? <div className="student-overview-list">{paymentRecords.map((record) => <div key={record.id}><span>{record.description} · {record.date}</span><b>{record.amount}</b></div>)}</div> : <p className="student-overview-empty">{t("No fee records yet.")}</p>}
+          <h3>{t("Payment history")} · {paymentRecords.length}</h3>
+          {paymentRecords.length ? <div className="student-overview-list">{paymentRecords.map((record) => <div key={record.id}><span>{record.description} · {displayPaymentDate(record.date)}</span><b>{formatFeeAmount(record.amount)}</b></div>)}</div> : <p className="student-overview-empty">{t("No fee records yet.")}</p>}
+          {feeSummary?.balance != null && <p className="student-overview-empty">{t("Balance due")}: {formatFeeAmount(feeSummary.balance)}</p>}
         </div>
       </div>
     </div>

@@ -18,7 +18,7 @@ export function TeacherDashboard({ user, data, onNavigate, locale }) {
     .filter((item) => batchNames.has(item.batch) && item.day === todayName && item.status !== "Cancelled")
     .sort((left, right) => left.startTime.localeCompare(right.startTime));
   const recentAbsences = (data.attendance || [])
-    .filter((record) => batchNames.has(record.batch) && record.status?.toLowerCase() === "absent")
+    .filter((record) => record.status?.toLowerCase() === "absent")
     .slice(0, 4);
 
   return <div className="dashboard-layout">
@@ -53,10 +53,9 @@ export function TeacherDashboard({ user, data, onNavigate, locale }) {
             const student = students.find((item) => record.studentId
               ? item.id === record.studentId
               : item.name === record.name);
-            const batchLabel = batches.some((batch) => batch.name === record.batch)
-              ? t(record.batch)
-              : t("Deleted batch");
-            return <div className="student-record-row" key={record.id}><div><b>{student?.name || t("Deleted student")}</b><small>{batchLabel} · {displayPaymentDate(record.date)}</small></div><StatusPill locale={locale}>{record.status}</StatusPill></div>;
+            const studentName = record.studentName || student?.name || t("Unknown student");
+            const batchName = record.batchName || record.batch || "—";
+            return <div className="student-record-row" key={record.id}><div><b>{studentName}</b><small>{batchName} · {displayPaymentDate(record.date)}</small></div><StatusPill locale={locale}>{record.status}</StatusPill></div>;
           })}
           {recentAbsences.length === 0 && <p className="student-empty-state">{t("No recent absences.")}</p>}
         </div>

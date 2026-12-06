@@ -39,6 +39,7 @@ export default function StudentDetailPage() {
   return <StudentOverviewModal
     student={student}
     data={data}
+    user={user}
     onClose={() => navigate("/students")}
     locale={locale}
   />;

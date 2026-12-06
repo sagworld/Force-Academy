@@ -1,11 +1,10 @@
 export { default as usePayment } from "./hooks/usePayment.js";
 export {
   getPayments, getPaymentsForUser, getPaymentById, createPayment, updatePayment,
-  deletePayment, savePaymentRecord, getPaymentReceiptData,
+  markPaymentPaid, voidPayment, getPaymentReceiptData, getFeeOverview, getFeeSummary,
 } from "./services/paymentService.js";
 export {
-  getStudentFeeAmounts, getStudentFeeAmountsForUser, setStudentFee,
-  getFeeQrCode, getFeeQrCodeForUser, setFeeQrCode,
+  getStudentFeeAmounts, getStudentFeeAmountsForUser, getStudentFeePlan, setStudentFee,
 } from "./services/feeSettingsService.js";
 export { default as useFeeSettings } from "./hooks/useFeeSettings.js";
 export { StudentFeesPayments } from "./components/StudentFeesPayments.jsx";

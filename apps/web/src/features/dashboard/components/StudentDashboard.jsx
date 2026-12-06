@@ -1,9 +1,13 @@
 
+import { useEffect, useState } from "react";
 import { ArrowRight, ClipboardCheck, Dumbbell, FileText, GraduationCap, Trophy, Wallet } from "lucide-react";
 
 
 import { translate } from "../../../shared/i18n/index.js";
 import { attendanceDateKey, normalizeGroundEntry } from "../../../shared/utils/index.js";
+import { getAttendanceSummary } from "../../attendance/index.js";
+import { getFeeSummary } from "../../fees/index.js";
+import { formatFeeAmount } from "../../../shared/utils/fees.js";
 
 import { StatusPill } from "../../../shared/components/ui/index.js";
 
@@ -11,17 +15,25 @@ import { StatusPill } from "../../../shared/components/ui/index.js";
 export function StudentDashboard({ user, data, onNavigate, locale }) {
   const t = (value) => translate(locale, value);
   const localeCode = locale === "mr" ? "mr-IN" : locale === "hi" ? "hi-IN" : "en-IN";
+  const [attendanceSummary, setAttendanceSummary] = useState(null);
+  const [attendanceSummaryError, setAttendanceSummaryError] = useState("");
+  const [attendanceSummaryLoading, setAttendanceSummaryLoading] = useState(true);
+  const [feeSummary, setFeeSummary] = useState(null);
+  const [feeSummaryError, setFeeSummaryError] = useState("");
+  const [feeSummaryLoading, setFeeSummaryLoading] = useState(true);
+  const userName = String(user.name ?? "").trim().toLowerCase();
   const student = (data.students || []).find((item) =>
     item.email?.toLowerCase() === user.email?.toLowerCase()
-      || item.name.trim().toLowerCase() === user.name.trim().toLowerCase(),
+      || String(item.name ?? "").trim().toLowerCase() === userName,
   );
+  const studentName = String(student?.name ?? "").trim().toLowerCase();
   const sameStudent = (record) => student
     ? record.studentId
       ? record.studentId === student.id
-      : record.name?.trim().toLowerCase() === student.name.trim().toLowerCase()
-    : record.name?.trim().toLowerCase() === user.name.trim().toLowerCase();
+      : String(record.name ?? "").trim().toLowerCase() === studentName
+    : String(record.name ?? "").trim().toLowerCase() === userName;
   const attendance = (data.attendance || [])
-    .filter(sameStudent)
+    .filter((record) => user.studentId && record.studentId === user.studentId)
     .sort((left, right) => attendanceDateKey(right.date).localeCompare(attendanceDateKey(left.date)));
   const training = (data.groundLogs || [])
     .filter(sameStudent)
@@ -44,12 +56,57 @@ export function StudentDashboard({ user, data, onNavigate, locale }) {
     ? batch ? t(student.batch) : t("Deleted batch")
     : t("Unassigned batch");
   const trainer = (data.trainers || []).find((item) => item.name === batch?.trainer);
-  const presentDays = attendance.filter((record) => record.status === "Present").length;
-  const attendanceRate = attendance.length ? `${Math.round((presentDays / attendance.length) * 100)}%` : "—";
+  const attendanceRate = attendanceSummary?.percentage === null
+    || attendanceSummary?.percentage === undefined
+    ? "—"
+    : `${attendanceSummary.percentage}%`;
+  const attendanceCount = Number(attendanceSummary?.total ?? 0);
   const latestResult = results[0];
-  const feeStatus = payments.some((payment) => payment.status === "Overdue")
-    ? "Overdue"
-    : payments.length ? "Paid" : "Not recorded";
+  useEffect(() => {
+    let active = true;
+    setAttendanceSummary(null);
+    setAttendanceSummaryError("");
+    setAttendanceSummaryLoading(true);
+    if (!user.studentId) {
+      setAttendanceSummaryLoading(false);
+      return () => { active = false; };
+    }
+    getAttendanceSummary({ studentId: user.studentId })
+      .then((summary) => {
+        if (active) setAttendanceSummary(summary);
+      })
+      .catch((error) => {
+        console.error("Could not load student attendance summary.", error);
+        if (active) setAttendanceSummaryError(t("Could not load attendance summary."));
+      })
+      .finally(() => {
+        if (active) setAttendanceSummaryLoading(false);
+      });
+    return () => { active = false; };
+  }, [user.studentId, locale]);
+
+  useEffect(() => {
+    let active = true;
+    setFeeSummary(null);
+    setFeeSummaryError("");
+    setFeeSummaryLoading(true);
+    if (!user.studentId) {
+      setFeeSummaryLoading(false);
+      return () => { active = false; };
+    }
+    getFeeSummary(user.studentId)
+      .then((summary) => {
+        if (active) setFeeSummary(summary);
+      })
+      .catch((error) => {
+        console.error("Could not load student fee summary.", error);
+        if (active) setFeeSummaryError(t("Could not load fee summary."));
+      })
+      .finally(() => {
+        if (active) setFeeSummaryLoading(false);
+      });
+    return () => { active = false; };
+  }, [user.studentId, locale]);
 
   function formatDate(value) {
     const key = attendanceDateKey(value);
@@ -91,9 +148,9 @@ export function StudentDashboard({ user, data, onNavigate, locale }) {
     </div>
 
     <div className="metric-grid">
-      <div className="metric-card"><div className="metric-top"><span>{t("Attendance rate")}</span><span className="metric-icon metric-green"><ClipboardCheck size={16} /></span></div><div className="metric-value">{attendanceRate}</div><div className="metric-foot">{attendance.length} {t(attendance.length === 1 ? "day marked" : "days marked")}</div></div>
+      <div className="metric-card"><div className="metric-top"><span>{t("Attendance rate")}</span><span className="metric-icon metric-green"><ClipboardCheck size={16} /></span></div><div className="metric-value">{attendanceRate}</div><div className="metric-foot">{attendanceSummaryLoading ? t("Loading...") : attendanceSummaryError || `${attendanceCount} ${t(attendanceCount === 1 ? "day marked" : "days marked")}`}</div></div>
       <div className="metric-card"><div className="metric-top"><span>{t("Training sessions")}</span><span className="metric-icon metric-blue"><Dumbbell size={16} /></span></div><div className="metric-value">{training.length}</div><div className="metric-foot">{t("Recorded for you")}</div></div>
-      <div className="metric-card"><div className="metric-top"><span>{t("Fee status")}</span><span className="metric-icon metric-amber"><Wallet size={16} /></span></div><div className="metric-value student-metric-text">{t(feeStatus)}</div><div className="metric-foot">{payments.length} {t("payment records")}</div></div>
+      <div className="metric-card"><div className="metric-top"><span>{t("Fee status")}</span><span className="metric-icon metric-amber"><Wallet size={16} /></span></div><div className="metric-value student-metric-text">{feeSummaryLoading ? t("Loading...") : t(feeSummary?.feeStatus || "No plan")}</div><div className="metric-foot">{feeSummaryError || (feeSummary?.balance == null ? t("No fee plan") : `${formatFeeAmount(feeSummary.balance)} ${t("balance due")}`)}</div></div>
       <div className="metric-card"><div className="metric-top"><span>{t("Latest result")}</span><span className="metric-icon metric-violet"><Trophy size={16} /></span></div><div className="metric-value student-metric-text">{latestResult?.score || "—"}</div><div className="metric-foot">{latestResult ? t(latestResult.status) : t("No exam results yet.")}</div></div>
     </div>
 
@@ -122,7 +179,7 @@ export function StudentDashboard({ user, data, onNavigate, locale }) {
         <div className="panel-heading"><div><h2>{t("Fees & payments")}</h2><p>{t("Your payment history")}</p></div></div>
         <div className="student-record-list">
           {payments.map((payment) => <div className="student-record-row student-payment-row" key={payment.id}>
-            <div><b>{t(payment.description)}</b><small>{payment.date}</small></div><div className="student-payment-value"><b>{payment.amount}</b><StatusPill locale={locale}>{payment.status}</StatusPill></div>
+            <div><b>{t(payment.description)}</b><small>{payment.date}</small></div><div className="student-payment-value"><b>{formatFeeAmount(payment.amount)}</b><StatusPill locale={locale}>{payment.status}</StatusPill></div>
           </div>)}
           {payments.length === 0 && <p className="student-empty-state">{t("No fee records yet.")}</p>}
         </div>

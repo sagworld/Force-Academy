@@ -4,16 +4,23 @@ function pick(record, fields) {
     .map((field) => [field, record[field]]));
 }
 
+function withoutAttendanceDisplay(record) {
+  const values = { ...record };
+  delete values.attendance;
+  return values;
+}
+
 export const studentMapper = {
   fromApi(record) {
+    const values = withoutAttendanceDisplay(record);
     return {
-      ...record,
-      course: record.courseName,
-      batch: record.batchName,
+      ...values,
+      course: values.courseName,
+      batch: values.batchName,
     };
   },
   fromStored(record) {
-    return { ...record };
+    return withoutAttendanceDisplay(record);
   },
   toApi(record) {
     const payload = pick(record, [
@@ -25,6 +32,6 @@ export const studentMapper = {
     return payload;
   },
   toStored(record) {
-    return { ...record };
+    return withoutAttendanceDisplay(record);
   },
 };

@@ -1,8 +1,8 @@
 export const IST_TIME_ZONE = "Asia/Kolkata";
 
-export function istDateKey(date: Date): string {
+export function istDateKey(date: Date, timeZone = IST_TIME_ZONE): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: IST_TIME_ZONE,
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",

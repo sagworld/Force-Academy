@@ -238,6 +238,65 @@ export const feePlans = sqliteTable("fee_plans", {
   check("fee_plans_total_paise_check", sql`${table.totalPaise} >= 0`),
 ]);
 
+export const payments = sqliteTable(
+  "payments",
+  {
+    id: text("id").primaryKey(),
+    studentId: text("student_id").notNull()
+      .references(() => students.id, { onDelete: "restrict" }),
+    receiptNo: text("receipt_no"),
+    amountPaise: integer("amount_paise").notNull(),
+    status: text("status", { enum: ["Paid", "Pending", "Overdue", "Void"] }).notNull(),
+    paidOn: text("paid_on"),
+    dueOn: text("due_on"),
+    method: text("method", { enum: ["Cash", "UPI", "Card", "Bank", "Cheque", "Other"] }).notNull(),
+    reference: text("reference"),
+    description: text("description").notNull(),
+    balanceAfterPaise: integer("balance_after_paise"),
+    overpaidPaise: integer("overpaid_paise").notNull().default(0),
+    idempotencyKey: text("idempotency_key"),
+    voidReason: text("void_reason"),
+    voidedBy: text("voided_by").references(() => users.id, { onDelete: "restrict" }),
+    voidedAt: text("voided_at"),
+    createdBy: text("created_by").notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    check("payments_amount_paise_check", sql`${table.amountPaise} > 0`),
+    check("payments_status_check", sql`${table.status} IN ('Paid', 'Pending', 'Overdue', 'Void')`),
+    check("payments_method_check", sql`${table.method} IN ('Cash', 'UPI', 'Card', 'Bank', 'Cheque', 'Other')`),
+    check("payments_balance_after_paise_check", sql`${table.balanceAfterPaise} IS NULL OR ${table.balanceAfterPaise} >= 0`),
+    check("payments_overpaid_paise_check", sql`${table.overpaidPaise} >= 0`),
+    uniqueIndex("payments_receipt_no_unique").on(table.receiptNo),
+    uniqueIndex("payments_idempotency_key_unique").on(table.idempotencyKey),
+    index("payments_student_id_idx").on(table.studentId),
+    index("payments_status_idx").on(table.status),
+    index("payments_paid_on_idx").on(table.paidOn),
+  ],
+);
+
+export const attendance = sqliteTable("attendance", {
+  id: text("id").primaryKey(),
+  studentId: text("student_id").notNull()
+    .references(() => students.id, { onDelete: "restrict" }),
+  batchId: text("batch_id").notNull()
+    .references(() => batches.id, { onDelete: "restrict" }),
+  date: text("date").notNull(),
+  status: text("status", { enum: ["Present", "Absent", "Late", "Leave"] }).notNull(),
+  markedBy: text("marked_by").notNull()
+    .references(() => users.id, { onDelete: "restrict" }),
+  markedAt: text("marked_at").notNull(),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("attendance_status_check", sql`${table.status} IN ('Present', 'Absent', 'Late', 'Leave')`),
+  uniqueIndex("attendance_student_date_unique").on(table.studentId, table.date),
+  index("attendance_batch_date_idx").on(table.batchId, table.date),
+  index("attendance_student_date_idx").on(table.studentId, table.date),
+]);
+
 export const notices = sqliteTable("notices", {
   id: text("id").primaryKey(),
   title: text("title").notNull(),

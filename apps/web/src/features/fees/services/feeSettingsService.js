@@ -1,12 +1,8 @@
-import {
-  getDataSnapshot, readData, subscribeToData, updateStoredData,
-} from "../../../shared/storage/index.js";
 import { apiClient } from "../../../services/apiClient.js";
-import { findStudentForUser } from "../../../shared/utils/identity.js";
 import { feeMapper } from "../mappers/feeMapper.js";
-import { mockDelay } from "../../../shared/utils/mockDelay.js";
+import { getFeeOverview } from "./paymentService.js";
 
-export const USE_MOCK = true;
+export const USE_MOCK = false;
 
 export async function getStudentFeeAmounts(user) {
   return getStudentFeeAmountsForUser(user);
@@ -14,56 +10,32 @@ export async function getStudentFeeAmounts(user) {
 
 export async function getStudentFeeAmountsForUser(user) {
   if (!user) return {};
-  if (!USE_MOCK) return apiClient.get("fees/settings/student-fees");
-  await mockDelay();
-  const data = readData();
-  const fees = feeMapper.fromStored({ ...(data.studentFees || {}) });
-  if (user?.role === "admin") return fees;
-  if (user?.role !== "student") return {};
-  const student = findStudentForUser(data.students || [], user);
-  return student && Object.prototype.hasOwnProperty.call(fees, student.id)
-    ? { [student.id]: fees[student.id] }
-    : {};
+  if (user.role === "admin") {
+    const overview = await getFeeOverview({ page: 1, pageSize: 100 });
+    return Object.fromEntries(overview.data.map((student) => [student.studentId, student.total]));
+  }
+  if (user.role !== "student" || !user.studentId) return {};
+  const response = await apiClient.get(`fees/plans/${encodeURIComponent(user.studentId)}`);
+  const plan = feeMapper.planFromApi(response.data);
+  return plan.total === null ? {} : { [user.studentId]: plan.total };
+}
+
+export async function getStudentFeePlan(studentId) {
+  const response = await apiClient.get(`fees/plans/${encodeURIComponent(studentId)}`);
+  return feeMapper.planFromApi(response.data);
 }
 
 export async function setStudentFee(studentId, amount) {
-  if (!USE_MOCK) {
-    return apiClient.put(`fees/settings/student-fees/${encodeURIComponent(studentId)}`, { amount });
-  }
-  await mockDelay();
-  let updated;
-  updateStoredData((data) => {
-    updated = { ...(data.studentFees || {}), [studentId]: amount };
-    return { ...data, studentFees: updated };
-  });
-  return updated[studentId];
-}
-
-export async function getFeeQrCode(user) {
-  return getFeeQrCodeForUser(user);
-}
-
-export async function getFeeQrCodeForUser(user) {
-  if (!user) return "";
-  if (!USE_MOCK) return apiClient.get("fees/settings/qr-code");
-  await mockDelay();
-  return feeMapper.fromStored({ feeQrCode: readData().feeQrCode || "" }).feeQrCode;
-}
-
-export async function setFeeQrCode(feeQrCode) {
-  if (!USE_MOCK) return apiClient.put("fees/settings/qr-code", { feeQrCode });
-  await mockDelay();
-  updateStoredData((data) => ({ ...data, feeQrCode }));
-  return feeQrCode;
+  const response = await apiClient.put(
+    `fees/plans/${encodeURIComponent(studentId)}`,
+    feeMapper.planToApi(amount),
+  );
+  return feeMapper.planFromApi(response.data);
 }
 
 export const feeSettingsService = {
   getStudentFeeAmounts,
   getStudentFeeAmountsForUser,
-  getFeeQrCode,
-  getFeeQrCodeForUser,
+  getStudentFeePlan,
   setStudentFee,
-  setFeeQrCode,
-  subscribe: subscribeToData,
-  getSnapshot: getDataSnapshot,
 };

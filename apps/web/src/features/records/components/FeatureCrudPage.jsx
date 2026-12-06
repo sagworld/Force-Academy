@@ -13,6 +13,7 @@ import { useTrainer, resetTrainerPassword } from "../../trainers/index.js";
 import { useCourse } from "../../courses/index.js";
 import { deleteNoteAttachment, saveNoteAttachment } from "../../notes/index.js";
 import { ExaminationModal } from "../../examinations/index.js";
+import { getFeeSummary } from "../../fees/index.js";
 import { DataPage } from "./DataPage.jsx";
 import { RecordModal } from "./RecordModal.jsx";
 import { CredentialsModal } from "./CredentialsModal.jsx";
@@ -38,6 +39,10 @@ export default function FeatureCrudPage({ page, service }) {
   const [courseOverview, setCourseOverview] = useState(null);
   const [credentials, setCredentials] = useState(null);
   const [navigateAfterCredentials, setNavigateAfterCredentials] = useState(false);
+  const [feeSummaries, setFeeSummaries] = useState({});
+  const [feeSummaryLoading, setFeeSummaryLoading] = useState(false);
+  const [feeSummaryError, setFeeSummaryError] = useState(null);
+  const [feeSummaryRetry, setFeeSummaryRetry] = useState(0);
   const pageSize = 5;
   const apiBacked = API_BACKED_PAGES.has(page);
   const archiveable = ARCHIVABLE_PAGES.has(page);
@@ -59,9 +64,12 @@ export default function FeatureCrudPage({ page, service }) {
   const { data: batches } = batchesState;
   const { data: trainers } = trainersState;
   const { data: courses } = coursesState;
+  const feeSummaryStudentIds = page === "Students" && user.role === "admin"
+    ? records.map((record) => record.id).join(",")
+    : "";
   const dependencies = [studentsState, batchesState, trainersState, coursesState];
-  const loading = recordsState.loading || dependencies.some((state) => state.loading);
-  const error = recordsState.error || dependencies.find((state) => state.error)?.error;
+  const loading = recordsState.loading || dependencies.some((state) => state.loading) || feeSummaryLoading;
+  const error = recordsState.error || dependencies.find((state) => state.error)?.error || feeSummaryError;
   const writable = apiBacked
     ? user.role === "admin"
     : roleWritePages[user.role]?.includes(page);
@@ -69,6 +77,32 @@ export default function FeatureCrudPage({ page, service }) {
   useEffect(() => {
     setCurrentPage(1);
   }, [search, filter, showArchived]);
+
+  useEffect(() => {
+    if (!feeSummaryStudentIds) {
+      setFeeSummaries({});
+      setFeeSummaryError(null);
+      setFeeSummaryLoading(false);
+      return undefined;
+    }
+
+    let active = true;
+    const studentIds = feeSummaryStudentIds.split(",");
+    setFeeSummaryLoading(true);
+    setFeeSummaryError(null);
+    Promise.all(studentIds.map(async (studentId) => [
+      studentId,
+      await getFeeSummary(studentId),
+    ])).then((entries) => {
+      if (active) setFeeSummaries(Object.fromEntries(entries));
+    }).catch((caughtError) => {
+      if (active) setFeeSummaryError(caughtError);
+    }).finally(() => {
+      if (active) setFeeSummaryLoading(false);
+    });
+
+    return () => { active = false; };
+  }, [feeSummaryStudentIds, feeSummaryRetry]);
 
   async function saveRecord(record, options = {}) {
     if (!writable) {
@@ -190,7 +224,10 @@ export default function FeatureCrudPage({ page, service }) {
       <button
         type="button"
         className="button button-outline"
-        onClick={() => Promise.all([recordsState.refresh(), ...dependencies.map((state) => state.refresh())])}
+        onClick={() => {
+          if (feeSummaryError) setFeeSummaryRetry((attempt) => attempt + 1);
+          return Promise.all([recordsState.refresh(), ...dependencies.map((state) => state.refresh())]);
+        }}
       >
         {t("Retry")}
       </button>
@@ -202,7 +239,12 @@ export default function FeatureCrudPage({ page, service }) {
     <DataPage
       page={page}
       canWrite={writable}
-      records={records}
+      records={page === "Students" && user.role === "admin"
+        ? records.map((record) => ({
+          ...record,
+          feeStatus: feeSummaries[record.id]?.feeStatus || "—",
+        }))
+        : records}
       total={total}
       summaryRecords={unfilteredData}
       summary={summary}

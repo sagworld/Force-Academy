@@ -1,7 +1,7 @@
 import { getAdmissionsForUser } from "../../admissions/index.js";
 import { getAttendanceForUser } from "../../attendance/index.js";
 import { getBatchesForUser } from "../../batches/index.js";
-import { getStudentFeeAmountsForUser, getFeeQrCodeForUser, getPaymentsForUser } from "../../fees/index.js";
+import { getStudentFeeAmountsForUser, getPaymentsForUser } from "../../fees/index.js";
 import { getGroundLogsForUser, getGroundTargetsForUser } from "../../ground-management/index.js";
 import { getNoticesForUser } from "../../notices/index.js";
 import { getNotesForUser } from "../../notes/index.js";
@@ -24,14 +24,13 @@ export async function getDashboardData(user) {
     return dashboardMapper.fromApi(response?.data ?? response);
   }
   const [
-    admissions, attendance, batches, feeQrCode, groundLogs, groundTargets,
+    admissions, attendance, batches, groundLogs, groundTargets,
     notices, notes, examinations, payments, profile, results, students,
     studentFees, timetable, trainers,
   ] = await Promise.all([
     getAdmissionsForUser(user),
     getAttendanceForUser(user),
     getBatchesForUser(user),
-    getFeeQrCodeForUser(user),
     getGroundLogsForUser(user),
     getGroundTargetsForUser(user),
     getNoticesForUser(user),
@@ -51,7 +50,7 @@ export async function getDashboardData(user) {
     time: dashboardMockData.checkInTimes[index],
   }));
   return dashboardMapper.fromStored({
-    admissions, attendance, batches, feeQrCode, groundLogs, groundTargets,
+    admissions, attendance, batches, feeQrCode: "", groundLogs, groundTargets,
     notices, notes, examinations, payments, profile, results, students,
     studentFees, timetable, trainers,
     adminDashboard: { ...dashboardMockData, recentCheckins },

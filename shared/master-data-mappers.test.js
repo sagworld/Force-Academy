@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { courseMapper } from "../apps/web/src/features/courses/mappers/courseMapper.js";
 import { batchMapper } from "../apps/web/src/features/batches/mappers/batchMapper.js";
 import { studentMapper } from "../apps/web/src/features/students/mappers/studentMapper.js";
+import { attendanceMapper } from "../apps/web/src/features/attendance/mappers/attendanceMapper.js";
 import { trainerMapper } from "../apps/web/src/features/trainers/mappers/trainerMapper.js";
 import { groundMapper } from "../apps/web/src/features/ground-management/mappers/groundMapper.js";
 import { noticeMapper } from "../apps/web/src/features/notices/mappers/noticeMapper.js";
@@ -53,6 +54,29 @@ describe("master-data DTO mappers", () => {
       name: "A. Student",
       courseId: "crs_1",
       batchId: "bat_1",
+    });
+  });
+
+  it("omits legacy student attendance display values and maps attendance API names", () => {
+    expect(studentMapper.fromStored({ id: "stu_1", name: "A. Student", attendance: "93%" }))
+      .not.toHaveProperty("attendance");
+    expect(studentMapper.toStored({ id: "stu_1", attendance: "93%" }))
+      .not.toHaveProperty("attendance");
+    expect(attendanceMapper.fromApi({
+      id: "att_1",
+      studentId: "stu_1",
+      studentName: "A. Student",
+      batchId: "bat_1",
+      batchName: "Morning",
+      date: "2026-01-15",
+      status: "Late",
+    })).toMatchObject({
+      id: "att_1",
+      studentId: "stu_1",
+      name: "A. Student",
+      batchId: "bat_1",
+      batch: "Morning",
+      status: "Late",
     });
   });
 

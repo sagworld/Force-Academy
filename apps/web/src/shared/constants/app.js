@@ -77,7 +77,7 @@ export const columnDefinitions = {
   Courses: [["name", "Course"], ["feeAmount", "Default fee"], ["status", "Status"]],
   "Notice Board": [["name", "Notice title"], ["description", "Message"], ["date", "Date"], ["audience", "Audience"], ["status", "Status"]],
   Timetable: [["batch", "Batch"], ["day", "Day"], ["startTime", "Start time"], ["endTime", "End time"], ["activityType", "Session type"], ["name", "Activity"], ["location", "Location"], ["trainer", "Trainer"], ["status", "Status"]],
-  Students: [["name", "Student"], ["prn", "PRN Number"], ["id", "Student ID"], ["course", "Course"], ["batch", "Batch"], ["parentPhone", "Parent contact"], ["attendance", "Attendance"], ["status", "Status"]],
+  Students: [["name", "Student"], ["prn", "PRN Number"], ["id", "Student ID"], ["course", "Course"], ["batch", "Batch"], ["parentPhone", "Parent contact"], ["attendance", "Attendance"], ["feeStatus", "Fee status"], ["status", "Status"]],
   Admissions: [["code", "Application ID"], ["name", "Applicant"], ["course", "Course"], ["batch", "Batch"], ["appliedOn", "Applied"], ["phone", "Contact"], ["status", "Status"], ["studentId", "Student"]],
   "Batches & Classes": [["course", "Course"], ["name", "Batch"], ["feeAmount", "Course fee"], ["trainer", "Lead trainer"], ["schedule", "Schedule"], ["students", "Students"], ["status", "Status"]],
   "Class Attendance": [["name", "Student"], ["batch", "Batch"], ["date", "Date"], ["time", "Check-in"], ["status", "Attendance"]],
