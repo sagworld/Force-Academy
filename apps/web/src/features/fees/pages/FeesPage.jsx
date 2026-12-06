@@ -26,9 +26,9 @@ export default function FeesPage() {
   const [filter, setFilter] = useState("All records");
   const [currentPage, setCurrentPage] = useState(1);
   const profilesState = useAcademyProfile(user);
-  const batchesState = useBatch(user);
-  const trainersState = useTrainer(user);
-  const studentsState = useStudent(user);
+  const batchesState = useBatch(user, { page: 1, pageSize: 100 });
+  const trainersState = useTrainer(user, { page: 1, pageSize: 100 });
+  const studentsState = useStudent(user, { page: 1, pageSize: 100 });
   const query = { search, filter, page: currentPage, pageSize: 5 };
   const paymentsState = usePayment(user, user.role === "student" ? {} : query);
   const settingsState = useFeeSettings(user);

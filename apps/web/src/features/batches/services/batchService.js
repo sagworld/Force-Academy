@@ -1,30 +1,18 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
-import { findStudentForUser } from "../../../shared/utils/identity.js";
 import { batchMapper } from "../mappers/batchMapper.js";
 
-function selectBatchesForUser(user, data) {
-  const batches = Array.isArray(data.batches) ? data.batches : [];
-  if (user?.role === "admin") return batches;
-  if (user?.role === "teacher") return batches.filter((batch) => batch.trainer === user.name);
-  if (user?.role === "student") {
-    const student = findStudentForUser(data.students || [], user);
-    return batches.filter((batch) => batch.name === student?.batch);
-  }
-  return [];
-}
-
 export async function getBatchesForUser(user) {
-  return batchService.getForUser(user);
+  return (await batchService.list({ page: 1, pageSize: 100, user })).data;
 }
 
-export const USE_MOCK = true;
-export const batchService = createCollectionService("batches", selectBatchesForUser, {
+export const USE_MOCK = false;
+export const batchService = createCollectionService("batches", null, {
   mapper: batchMapper,
   useMock: USE_MOCK,
   endpoint: "batches",
 });
-export async function getBatches(user) {
-  return batchService.getAll(user);
+export async function getBatches(user, options = {}) {
+  return (await batchService.list({ ...options, user })).data;
 }
 export async function getBatchById(id, options) {
   return batchService.getById(id, options);
@@ -37,4 +25,7 @@ export async function updateBatch(id, record) {
 }
 export async function deleteBatch(id) {
   return batchService.remove(id);
+}
+export async function restoreBatch(id) {
+  return batchService.restore(id);
 }

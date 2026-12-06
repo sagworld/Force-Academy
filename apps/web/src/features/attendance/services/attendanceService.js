@@ -1,7 +1,6 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
 import { updateStoredData } from "../../../shared/storage/index.js";
 import { apiClient } from "../../../services/apiClient.js";
-import { findStudentForUser } from "../../../shared/utils/identity.js";
 import { attendanceDateKey } from "../../../shared/utils/date.js";
 import { attendanceMapper } from "../mappers/attendanceMapper.js";
 import { mockDelay } from "../../../shared/utils/mockDelay.js";
@@ -10,18 +9,7 @@ export const USE_MOCK = true;
 
 function selectAttendanceForUser(user, data) {
   const records = Array.isArray(data.attendance) ? data.attendance : [];
-  if (user?.role === "admin") return records;
-  if (user?.role === "teacher") {
-    const batchNames = new Set((data.batches || [])
-      .filter((batch) => batch.trainer === user.name)
-      .map((batch) => batch.name));
-    return records.filter((record) => batchNames.has(record.batch));
-  }
-  if (user?.role !== "student") return [];
-  const student = findStudentForUser(data.students || [], user);
-  return records.filter((record) => student
-    ? record.studentId ? record.studentId === student.id : record.name === student.name
-    : record.name === user?.name);
+  return ["admin", "teacher", "student"].includes(user?.role) ? records : [];
 }
 
 export async function getAttendanceForUser(user) {

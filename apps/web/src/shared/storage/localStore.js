@@ -1,29 +1,36 @@
 import { initialData } from "./mockData.js";
 import { removePlaintextPasswordFields } from "./privacy.js";
-import { normalizePrns } from "../utils/prnUtils.js";
 const subscribers = new Set();
 let dataSnapshot;
-const privacyCleanupKey = "veer-academy-plaintext-password-cleanup-v1";
+const legacyDataKey = "veer-academy-data";
+const activeDataKey = "veer-academy-data-v2";
+const retiredCollections = new Set([
+  "courses", "students", "trainers", "batches", "notices", "facilities", "grounds", "timetable",
+]);
 
 function cleanupLegacyCredentials() {
   if (typeof localStorage === "undefined") return;
   try {
     localStorage.removeItem("veer-academy-user");
     localStorage.removeItem("veer-academy-token");
-    if (localStorage.getItem(privacyCleanupKey) !== "done") {
-      const saved = localStorage.getItem("veer-academy-data");
-      if (saved) {
-        const cleaned = removePlaintextPasswordFields(JSON.parse(saved));
-        localStorage.setItem("veer-academy-data", JSON.stringify(cleaned));
-      }
-      localStorage.setItem(privacyCleanupKey, "done");
-    }
   } catch (error) {
-    console.error("Could not remove legacy plaintext credentials from local storage.", error);
+    console.error("Could not clear legacy authentication state from local storage.", error);
   }
 }
 
 cleanupLegacyCredentials();
+
+function withoutRetiredCollections(data) {
+  return Object.fromEntries(Object.entries(data || {})
+    .filter(([key]) => !retiredCollections.has(key)));
+}
+
+function readActiveData() {
+  const active = localStorage.getItem(activeDataKey);
+  if (active) return withoutRetiredCollections(JSON.parse(active));
+  const legacy = localStorage.getItem(legacyDataKey);
+  return legacy ? withoutRetiredCollections(JSON.parse(legacy)) : null;
+}
 
 function notifySubscribers() {
   subscribers.forEach((subscriber) => subscriber());
@@ -31,35 +38,10 @@ function notifySubscribers() {
 
 export function readData() {
   try {
-    const saved = getStoredValue("veer-academy-data");
-    const data = normalizePrns(saved ? { ...initialData, ...JSON.parse(saved) } : initialData);
-    const approvedApplications = (data.admissions || []).filter((application) => application.status === "Approved");
-    if (!approvedApplications.length) return data;
-    const studentMatches = (student, application) =>
-      (student.prn && application.prn && student.prn === application.prn)
-      || (student.name?.trim().toLowerCase() === application.name?.trim().toLowerCase()
-        && String(student.phone || "").replace(/\D/g, "") === String(application.phone || "").replace(/\D/g, ""));
-    const migratedStudents = approvedApplications.reduce((students, application) => {
-      const existing = students.find((student) => studentMatches(student, application));
-      if (existing) return students.map((student) => student === existing ? { ...student, ...application, id: student.id, batch: student.batch || "", status: "Active" } : student);
-      const matchingBatch = (data.batches || []).find((batch) => batch.name === application.batch && batch.course === application.course)
-        || (data.batches || []).find((batch) => batch.course === application.course);
-      return [{ ...application, id: `STU-${Date.now().toString().slice(-4)}-${students.length}`, batch: application.batch || matchingBatch?.name || "", attendance: "0%", status: "Active" }, ...students];
-    }, data.students || []);
-    const migratedFees = { ...(data.studentFees || {}) };
-    approvedApplications.forEach((application) => {
-      if (!Number.isFinite(Number(application.courseFee)) || Number(application.courseFee) <= 0) return;
-      const student = migratedStudents.find((item) => studentMatches(item, application));
-      if (student) migratedFees[student.id] = Number(application.courseFee);
-    });
-    return {
-      ...data,
-      admissions: (data.admissions || []).filter((application) => application.status !== "Approved"),
-      students: migratedStudents,
-      studentFees: migratedFees,
-    };
+    const saved = readActiveData();
+    return { ...initialData, ...(saved || {}) };
   } catch {
-    return normalizePrns(initialData);
+    return { ...initialData };
   }
 }
 
@@ -76,8 +58,8 @@ export function removeStoredValue(key) {
 }
 
 export function writeData(data) {
-  const safeData = removePlaintextPasswordFields(data);
-  setStoredValue("veer-academy-data", JSON.stringify(safeData));
+  const safeData = withoutRetiredCollections(removePlaintextPasswordFields(data));
+  setStoredValue(activeDataKey, JSON.stringify(safeData));
   dataSnapshot = safeData;
   notifySubscribers();
 }
@@ -101,7 +83,7 @@ export function subscribeToData(subscriber) {
 }
 
 function handleStorageChange(event) {
-  if (event.key !== "veer-academy-data") return;
+  if (event.key !== activeDataKey) return;
   dataSnapshot = readData();
   notifySubscribers();
 }

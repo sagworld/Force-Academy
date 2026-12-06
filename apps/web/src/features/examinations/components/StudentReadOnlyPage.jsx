@@ -14,10 +14,7 @@ export function StudentReadOnlyPage({
 }) {
   const t = (value) => translate(locale, value);
   const [activeExam, setActiveExam] = useState(null);
-  const student = students.find((item) =>
-    item.email?.toLowerCase() === user.email?.toLowerCase()
-      || item.name.trim().toLowerCase() === user.name.trim().toLowerCase(),
-  );
+  const student = students.find((item) => item.id === user.studentId);
   const personalRecord = (record) => student
     ? record.studentId
       ? record.studentId === student.id
@@ -31,11 +28,10 @@ export function StudentReadOnlyPage({
     "Results & Rankings": [["name", "Student"], ["score", "Score"], ["percentile", "Percentile"], ["batch", "Batch"], ["status", "Performance"]],
   };
   const visibleRecords = page === "Timetable"
-    ? records.filter((record) => record.status !== "Cancelled" && record.batch === student?.batch)
+    ? records.filter((record) => record.status !== "Cancelled")
       .sort((left, right) => weekdayOrder.indexOf(left.day) - weekdayOrder.indexOf(right.day) || left.startTime.localeCompare(right.startTime))
     : page === "Notice Board"
-    ? records.filter((record) => record.status?.toLowerCase() === "published"
-      && (user.role !== "student" || ["All students", "All batches", student?.batch].includes(record.audience || "All students")))
+    ? records.filter((record) => record.status?.toLowerCase() === "published")
     : page === "Notes"
     ? records.filter((record) => record.status?.toLowerCase() === "published" && record.attachment?.id)
     : page === "Examinations"

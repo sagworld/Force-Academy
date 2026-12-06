@@ -1,37 +1,53 @@
 import { setStudentFee } from "../../fees/index.js";
-import { createStudent, deleteStudent, getStudents, updateStudent } from "../../students/index.js";
-import { prnForRecord } from "../../../shared/utils/index.js";
+import { createStudent, getStudents, updateStudent } from "../../students/index.js";
+import { getCourses } from "../../courses/services/courseService.js";
+import { getBatches } from "../../batches/services/batchService.js";
+import { localDateKey } from "../../../shared/utils/date.js";
 import {
   createAdmission, deleteAdmission, getAdmissionById, getAdmissions, updateAdmission,
 } from "./admissionService.js";
 export { USE_MOCK } from "./admissionService.js";
 
 const adminUser = { role: "admin" };
+const lookups = { page: 1, pageSize: 100 };
 
 function isSameApplicant(student, admission) {
-  return (student.prn && admission.prn && student.prn === admission.prn)
-    || (student.name?.trim().toLowerCase() === admission.name?.trim().toLowerCase()
-      && String(student.phone || "").replace(/\D/g, "") === String(admission.phone || "").replace(/\D/g, ""));
+  return student.name?.trim().toLowerCase() === admission.name?.trim().toLowerCase()
+    && String(student.phone || "").replace(/\D/g, "") === String(admission.phone || "").replace(/\D/g, "");
 }
 
-export async function approveAdmission(admissionId) {
+function findByName(items, name) {
+  const normalized = String(name || "").trim().toLowerCase();
+  return items.find((item) => item.name?.trim().toLowerCase() === normalized);
+}
+
+function admissionDate(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? value : localDateKey(new Date());
+}
+
+export async function approveAdmission(admissionId, { courses: suppliedCourses, batches: suppliedBatches } = {}) {
   const admission = await getAdmissionById(admissionId, { user: adminUser });
   if (!admission) throw new Error(`Admission not found: ${admissionId}`);
 
-  const [students, admissions] = await Promise.all([
-    getStudents(adminUser),
-    getAdmissions(adminUser),
+  const [students, courses, batches] = await Promise.all([
+    getStudents(adminUser, lookups),
+    suppliedCourses ? Promise.resolve(suppliedCourses) : getCourses(adminUser, lookups),
+    suppliedBatches ? Promise.resolve(suppliedBatches) : getBatches(adminUser, lookups),
   ]);
-  const prn = admission.prn || prnForRecord({ students, admissions }, admission);
-  const existingStudent = students.find((student) => isSameApplicant(student, { ...admission, prn }));
+  const course = findByName(courses, admission.course);
+  const batch = batches.find((item) => item.name?.trim().toLowerCase() === String(admission.batch || "").trim().toLowerCase()
+    && (!course || item.courseId === course.id));
   const studentData = {
-    ...admission,
-    prn,
-    id: existingStudent?.id || `STU-${Date.now().toString().slice(-4)}`,
-    batch: admission.batch || "",
-    attendance: "0%",
+    name: admission.name,
+    email: admission.email || null,
+    phone: admission.phone,
+    parentPhone: admission.parentPhone || null,
+    courseId: course?.id || null,
+    batchId: batch?.id || null,
     status: "Active",
+    joinedOn: admissionDate(admission.date),
   };
+  const existingStudent = students.find((student) => isSameApplicant(student, admission));
   const student = existingStudent
     ? await updateStudent(existingStudent.id, studentData)
     : await createStudent(studentData);
@@ -44,21 +60,18 @@ export async function approveAdmission(admissionId) {
   return student;
 }
 
-export async function saveAdmissionRecord(record, existingId) {
-  const [students, admissions] = await Promise.all([getStudents(adminUser), getAdmissions(adminUser)]);
+export async function saveAdmissionRecord(record, existingId, options = {}) {
   const savedRecord = {
     ...record,
-    ...(existingId ? { id: existingId } : { prn: prnForRecord({ students, admissions }, record) }),
+    ...(existingId ? { id: existingId } : {}),
   };
+  delete savedRecord.prn;
   const shouldApprove = savedRecord.status === "Approved";
   const persistableRecord = shouldApprove ? { ...savedRecord, status: "Pending" } : savedRecord;
   const admission = existingId
     ? await updateAdmission(existingId, persistableRecord)
     : await createAdmission(persistableRecord);
 
-  if (shouldApprove) return approveAdmission(admission.id);
-
-  const matchingStudents = students.filter((student) => isSameApplicant(student, admission));
-  await Promise.all(matchingStudents.map((student) => deleteStudent(student.id)));
+  if (shouldApprove) return approveAdmission(admission.id, options);
   return admission;
 }

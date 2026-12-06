@@ -1,5 +1,8 @@
 export function findStudentForUser(students, user) {
   if (!user) return null;
+  if (user.studentId) {
+    return students.find((student) => student.id === user.studentId) || null;
+  }
   const username = String(user.name || "").trim().toLowerCase();
   const email = String(user.email || "").trim().toLowerCase();
   const prn = String(user.prn || "").trim().toLowerCase();

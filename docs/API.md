@@ -21,7 +21,7 @@ Base URL: `/api/v1`. Requests that change data must include the exact configured
 | `POST /auth/logout` | Signed in | Deletes the current session. |
 | `GET /auth/me` | Signed in | Returns the authenticated user and password-change state. |
 | `POST /auth/change-password` | Signed in | `{ "currentPassword": "...", "newPassword": "..." }`. |
-| `POST /users/:id/reset-password` | Admin | Returns a one-time `{ "data": { "temporaryPassword": "..." } }`. |
+| `POST /users/:id/reset-password` | Admin | Returns a one-time temporary password. Linked student/trainer reset endpoints return `{ "data": { "loginId": "...", "temporaryPassword": "..." } }`. |
 | `GET /public/branding` | Public | Returns only the academy name and subtitle. |
 | `GET /academy-profile` | Signed in | Returns the academy profile. |
 | `PUT /academy-profile` | Admin | Updates editable profile fields; logo and QR identifiers are not editable. |

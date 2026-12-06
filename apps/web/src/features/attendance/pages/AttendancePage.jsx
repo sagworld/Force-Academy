@@ -9,8 +9,8 @@ import { translate } from "../../../shared/i18n/index.js";
 export default function AttendancePage() {
   const { user } = useAuth();
   const { locale, setToast } = useUI();
-  const studentsState = useStudent(user);
-  const batchesState = useBatch(user);
+  const studentsState = useStudent(user, { page: 1, pageSize: 100 });
+  const batchesState = useBatch(user, { page: 1, pageSize: 100 });
   const attendanceState = useAttendance(user);
   const { data: students } = studentsState;
   const { data: batches } = batchesState;
@@ -19,7 +19,7 @@ export default function AttendancePage() {
 
   const error = studentsState.error || batchesState.error || attendanceState.error;
   const loading = studentsState.loading || batchesState.loading || attendanceState.loading;
-  if (error) return <div className="content-area"><div className="form-error" role="alert">{t("Could not load attendance. Please try again.")}</div></div>;
+  if (error) return <div className="content-area"><div className="form-error" role="alert">{t("Could not load attendance. Please try again.")}<button type="button" className="button button-outline" onClick={() => Promise.all([studentsState.refresh(), batchesState.refresh(), attendanceState.refresh()])}>{t("Retry")}</button></div></div>;
   if (loading) return <div className="content-area" role="status">{t("Loading...")}</div>;
 
   async function saveAttendance(date, markedRecords, scopedStudentIds) {

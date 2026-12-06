@@ -11,9 +11,9 @@ import { translate } from "../../../shared/i18n/index.js";
 export default function ResultsPage() {
   const { user } = useAuth();
   const { locale } = useUI();
-  const studentsState = useStudent(user);
+  const studentsState = useStudent(user, { page: 1, pageSize: 100 });
   const recordsState = useResult(user);
-  const batchesState = useBatch(user);
+  const batchesState = useBatch(user, { page: 1, pageSize: 100 });
   const { data: students } = studentsState;
   const { data: records } = recordsState;
   const t = (value) => translate(locale, value);

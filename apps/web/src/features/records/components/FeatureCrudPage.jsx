@@ -2,19 +2,27 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { roleWritePages } from "../../../shared/constants/index.js";
 import { translate } from "../../../shared/i18n/index.js";
-import { prnForRecord } from "../../../shared/utils/index.js";
 import { useAuth } from "../../../app/providers/AuthContext.jsx";
 import { useUI } from "../../../app/providers/UIContext.jsx";
 import useCollection from "../../../shared/hooks/useCollection.js";
 import usePageNavigation from "../../../shared/hooks/usePageNavigation.js";
-import { useStudent, CourseStudentsModal } from "../../students/index.js";
+import { useStudent, CourseStudentsModal, resetStudentPassword } from "../../students/index.js";
 import { useAdmission, saveAdmissionRecord } from "../../admissions/index.js";
 import { useBatch } from "../../batches/index.js";
-import { useTrainer } from "../../trainers/index.js";
+import { useTrainer, resetTrainerPassword } from "../../trainers/index.js";
+import { useCourse } from "../../courses/index.js";
 import { deleteNoteAttachment, saveNoteAttachment } from "../../notes/index.js";
 import { ExaminationModal } from "../../examinations/index.js";
 import { DataPage } from "./DataPage.jsx";
 import { RecordModal } from "./RecordModal.jsx";
+import { CredentialsModal } from "./CredentialsModal.jsx";
+
+const LOOKUP_QUERY = { page: 1, pageSize: 100 };
+const API_BACKED_PAGES = new Set([
+  "Courses", "Students", "Teachers & Trainers", "Batches & Classes",
+  "Notice Board", "Ground Management", "Timetable",
+]);
+const ARCHIVABLE_PAGES = new Set(["Courses", "Students", "Teachers & Trainers", "Batches & Classes"]);
 
 export default function FeatureCrudPage({ page, service }) {
   const { user } = useAuth();
@@ -24,36 +32,46 @@ export default function FeatureCrudPage({ page, service }) {
   const t = (value) => translate(locale, value);
   const [filter, setFilter] = useState("All records");
   const [currentPage, setCurrentPage] = useState(1);
+  const [showArchived, setShowArchived] = useState(false);
+  const [recordModal, setRecordModal] = useState(null);
+  const [courseOverview, setCourseOverview] = useState(null);
+  const [credentials, setCredentials] = useState(null);
+  const [navigateAfterCredentials, setNavigateAfterCredentials] = useState(false);
   const pageSize = 5;
+  const apiBacked = API_BACKED_PAGES.has(page);
+  const archiveable = ARCHIVABLE_PAGES.has(page);
   const query = {
     search,
     filter,
-    ...(page === "Notice Board" ? {} : { page: currentPage, pageSize }),
-    ...(page === "Notice Board" ? { includeSummary: true } : {}),
+    page: currentPage,
+    pageSize,
+    ...(apiBacked ? { sort: "createdAt:desc" } : {}),
+    ...(archiveable && showArchived && user.role === "admin" ? { includeArchived: true } : {}),
   };
   const recordsState = useCollection(service, user, query);
-  const studentsState = useStudent(user);
-  const admissionsState = useAdmission(user);
-  const batchesState = useBatch(user);
-  const trainersState = useTrainer(user);
+  const studentsState = useStudent(user, LOOKUP_QUERY);
+  const admissionsState = useAdmission(user, LOOKUP_QUERY);
+  const batchesState = useBatch(user, LOOKUP_QUERY);
+  const trainersState = useTrainer(user, LOOKUP_QUERY);
+  const coursesState = useCourse(user, LOOKUP_QUERY);
   const { data: records, total, unfilteredData, summary } = recordsState;
   const { data: students } = studentsState;
   const { data: admissions } = admissionsState;
   const { data: batches } = batchesState;
   const { data: trainers } = trainersState;
-  const loading = recordsState.loading || studentsState.loading || admissionsState.loading
-    || batchesState.loading || trainersState.loading;
-  const error = recordsState.error || studentsState.error || admissionsState.error
-    || batchesState.error || trainersState.error;
-  const [recordModal, setRecordModal] = useState(null);
-  const [courseOverview, setCourseOverview] = useState(null);
-  const writable = roleWritePages[user.role]?.includes(page);
+  const { data: courses } = coursesState;
+  const dependencies = [studentsState, admissionsState, batchesState, trainersState, coursesState];
+  const loading = recordsState.loading || dependencies.some((state) => state.loading);
+  const error = recordsState.error || dependencies.find((state) => state.error)?.error;
+  const writable = apiBacked
+    ? user.role === "admin"
+    : roleWritePages[user.role]?.includes(page);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, filter]);
+  }, [search, filter, showArchived]);
 
-  async function saveRecord(record) {
+  async function saveRecord(record, options = {}) {
     if (!writable) {
       setToast(t("You do not have permission to change this record."));
       return;
@@ -61,9 +79,13 @@ export default function FeatureCrudPage({ page, service }) {
 
     try {
       if (page === "Admissions") {
-        await saveAdmissionRecord(record, recordModal.record?.id);
+        const result = await saveAdmissionRecord(record, recordModal.record?.id, { courses, batches });
         setRecordModal(null);
-        if (record.status?.toLowerCase() === "approved") {
+        if (result?.credentials) {
+          setCredentials(result.credentials);
+          setNavigateAfterCredentials(record.status?.toLowerCase() === "approved");
+          setToast(t("Application approved and moved to Student directory."));
+        } else if (record.status?.toLowerCase() === "approved") {
           setToast(t("Application approved and moved to Student directory."));
           navigateToPage("Students");
         } else {
@@ -79,16 +101,15 @@ export default function FeatureCrudPage({ page, service }) {
         savedRecord = noteRecord;
       }
 
-      if (page === "Students" && !recordModal.record) {
-        savedRecord = { ...savedRecord, prn: prnForRecord({ students, admissions }, savedRecord) };
-      }
-
-      if (recordModal.record) await service.update(recordModal.record.id, savedRecord);
-      else await service.create(savedRecord);
+      const saved = recordModal.record
+        ? await service.update(recordModal.record.id, savedRecord, options)
+        : await service.create(savedRecord, options);
       setRecordModal(null);
+      await recordsState.refresh();
+      if (saved?.credentials) setCredentials(saved.credentials);
       setToast(t(recordModal.record ? "Record updated successfully." : "New record added successfully."));
     } catch (caughtError) {
-      console.error(`Could not save ${page.toLowerCase()} record.`, caughtError);
+      if (apiBacked) throw caughtError;
       setToast(t("Could not save this record. Please try again."));
     }
   }
@@ -98,22 +119,59 @@ export default function FeatureCrudPage({ page, service }) {
       setToast(t("You do not have permission to change this record."));
       return;
     }
-    if (!window.confirm(`${t("Delete")} "${record.name}"? ${t("This action cannot be undone.")}`)) return;
+    const archived = archiveable;
+    const action = archived ? t("Archive") : t("Delete");
+    const confirmation = archived
+      ? `${action} "${record.name}"? ${t("You can restore this record later.")}`
+      : `${action} "${record.name}"? ${t("This action cannot be undone.")}`;
+    if (!window.confirm(confirmation)) return;
     if (page === "Notes" && record.attachment?.id) {
       try {
         await deleteNoteAttachment(record.attachment.id);
-      } catch (caughtError) {
-        console.error("Could not delete the notes file on this device.", caughtError);
+      } catch {
         setToast(t("Could not delete the notes file on this device."));
         return;
       }
     }
     try {
       await service.remove(record.id);
-      setToast(t("Record deleted."));
+      await recordsState.refresh();
+      setToast(t(archived ? "Record archived." : "Record deleted."));
     } catch (caughtError) {
-      console.error(`Could not delete ${page.toLowerCase()} record.`, caughtError);
-      setToast(t("Could not delete this record. Please try again."));
+      setToast(caughtError?.message || t("Could not delete this record. Please try again."));
+    }
+  }
+
+  async function restoreRecord(record) {
+    try {
+      await service.restore(record.id);
+      await recordsState.refresh();
+      setToast(t("Record restored."));
+    } catch (caughtError) {
+      setToast(caughtError?.message || t("Could not restore this record. Please try again."));
+    }
+  }
+
+  async function resetPassword(record) {
+    try {
+      const response = page === "Students"
+        ? await resetStudentPassword(record.id)
+        : await resetTrainerPassword(record.id);
+      const data = response?.data ?? response;
+      setCredentials({
+        loginId: data.loginId || record.loginId || record.prn || "",
+        temporaryPassword: data.temporaryPassword,
+      });
+    } catch (caughtError) {
+      setToast(caughtError?.message || t("Could not reset this password. Please try again."));
+    }
+  }
+
+  function closeCredentials() {
+    setCredentials(null);
+    if (navigateAfterCredentials) {
+      setNavigateAfterCredentials(false);
+      navigateToPage("Students");
     }
   }
 
@@ -122,12 +180,24 @@ export default function FeatureCrudPage({ page, service }) {
     setToast(t("Print dialog opened — choose Save as PDF to export your report."));
   }
 
-  if (error) return <div className="content-area"><div className="form-error" role="alert">{t("Could not load records. Please try again.")}</div></div>;
-  if (loading) return <div className="content-area" aria-live="polite">{t("Loading...")}</div>;
+  if (error) return <div className="content-area">
+    <div className="form-error" role="alert">
+      {t("Could not load records. Please try again.")}
+      <button
+        type="button"
+        className="button button-outline"
+        onClick={() => Promise.all([recordsState.refresh(), ...dependencies.map((state) => state.refresh())])}
+      >
+        {t("Retry")}
+      </button>
+    </div>
+  </div>;
+  if (loading) return <div className="content-area" role="status">{t("Loading...")}</div>;
 
   return <>
     <DataPage
       page={page}
+      canWrite={writable}
       records={records}
       total={total}
       summaryRecords={unfilteredData}
@@ -144,13 +214,17 @@ export default function FeatureCrudPage({ page, service }) {
       serverSide
       search={search}
       setSearch={setSearch}
+      showArchived={archiveable && user.role === "admin" ? showArchived : undefined}
+      onToggleArchived={archiveable && user.role === "admin" ? setShowArchived : undefined}
       onAdd={() => setRecordModal({ record: null })}
       onEdit={(record) => setRecordModal({ record })}
       onDelete={deleteRecord}
+      onRestore={restoreRecord}
+      onResetPassword={["Students", "Teachers & Trainers"].includes(page) ? resetPassword : undefined}
       onAction={() => setRecordModal({ record: null })}
       onExport={exportReport}
       onView={(student) => navigate(`/students/${student.id}`)}
-      onCourse={setCourseOverview}
+      onCourse={(course) => setCourseOverview(course)}
       onReceipt={() => {}}
       locale={locale}
     />
@@ -168,8 +242,8 @@ export default function FeatureCrudPage({ page, service }) {
         students={students}
         batches={batches}
         trainers={trainers}
-        prnRecords={{ students, admissions }}
-        suggestedPrn={["Admissions", "Students"].includes(page) ? prnForRecord({ students, admissions }, {}) : ""}
+        courses={courses}
+        canForce={user.role === "admin"}
         onClose={() => setRecordModal(null)}
         onSave={saveRecord}
         locale={locale}
@@ -180,5 +254,6 @@ export default function FeatureCrudPage({ page, service }) {
       onClose={() => setCourseOverview(null)}
       locale={locale}
     />}
+    {credentials && <CredentialsModal credentials={credentials} onClose={closeCredentials} locale={locale} />}
   </>;
 }

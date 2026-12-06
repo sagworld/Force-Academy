@@ -1,33 +1,37 @@
 # Open Questions
 
-## B1c transition behavior
+## B2b transition behavior
 
-- Only the admin can log in until B2 creates teacher and student accounts. Teacher and student screens still read mock data and cannot be reached with real accounts yet.
-- The login page obtains only the academy name and subtitle from the public branding endpoint. The signed-in academy profile page allows admins to edit name, subtitle, address, phone, and email; logo and QR editing are not implemented.
-- Auth/session behavior is implemented with a same-origin `__Host-vasid` cookie. Remaining security and operational decisions are listed in [DEPLOY.md](./DEPLOY.md) and [AUTH_AND_FILES.md](./AUTH_AND_FILES.md).
+- Admin, teacher, and student accounts can now authenticate. The seven master-data features—courses, trainers, batches, students, notices, facilities, and timetable—read and write through the API. Server policies determine which records each role can see.
+- Admissions remain mock-backed until B3. Approving an application creates a real student and login through the students API, then shows the one-time credentials. Course and batch names are matched to active API records; if a match is unavailable, the created student may be unassigned.
+- Existing migrated collection data in `veer-academy-data` is intentionally left untouched for the B9 legacy export. New mock-feature changes are written to `veer-academy-data-v2`.
+- The signed-in academy profile still supports name, subtitle, address, phone, and email only. Logo and QR editing are not implemented.
+
+## Mock-feature limitations until B4–B8
+
+These screens still use mock records and have not migrated their student or batch references to stable API IDs. When a reference no longer matches an API record, the UI shows a deleted-record fallback where available. The mock records are not synchronized with the master-data API:
+
+- **Class Attendance:** historical rows may show “Deleted student” or “Deleted batch”; new marks remain local.
+- **Fees & Payments:** payment and fee settings remain local; legacy payment rows may show “Deleted student”.
+- **Ground Management — Daily training:** historical logs remain local and may show “Deleted student” / “Deleted batch”. The Facilities section is API-backed.
+- **Results & Rankings:** results remain local and can show deleted student/batch fallbacks.
+- **Examinations:** exam records and attempts remain local; batch choices are sourced from the API, but the exam itself is not migrated.
+- **Notes:** note metadata and attachments remain local/IndexedDB-backed.
+- **Dashboard and student overview:** metrics and historical details still combine mock data with API master data; they are not authoritative reports.
 
 ## Data relationships and deletion
 
-Current mock-backed delete actions remove only the selected collection record. The frontend does not cascade or null related values:
-
-- **Student:** removes the `students` entry only. `attendance` and `groundLogs` may retain `studentId`; `payments` and `results` may retain the student's name; and `studentFees` may retain a value keyed by the removed student ID.
-- **Batch:** removes the `batches` entry only. Student, timetable, attendance, ground-log, and result records may retain the batch name as plain text.
-- **Trainer:** removes the `trainers` entry only. Batch and timetable records may retain the trainer name as plain text.
-- **Notice:** removes the `notices` entry only. There are no current notice references to clean up.
-- **Examination:** removes the `examinations` entry only. Current result records do not contain an examination ID, so no result is removed.
-- **Note:** the note record is removed and its attachment is deleted from IndexedDB first. If attachment deletion fails, the note record is retained.
-
-**Backend decision:** Decide whether to retain this non-cascading behavior, enforce referential integrity, or introduce archival/soft-delete flows. The current model stores several relationships as names rather than stable foreign keys.
+- Courses, trainers, batches, and students use API IDs and archive/restore. Archiving a student or trainer disables the linked login and removes its sessions. The API blocks archiving courses, trainers, or batches while active dependencies remain.
+- Notices, facilities, and timetable entries are hard-deleted through the API.
+- Remaining mock-backed delete actions do not cascade: attendance and ground logs may retain old student IDs; payments and results may retain old names; and mock fee settings may retain old keys.
+- Mock examinations do not have a persisted attempt relationship to migrate. Mock notes delete their IndexedDB attachment before removing the note record; if attachment deletion fails, the note is retained.
 
 ## Domain model and remaining validations
 
-- Courses are labels embedded in student and batch records, not a standalone entity. There is no course service or dedicated course route in the current app.
-- Batch, trainer, student, and examination relationships are often represented by display names or strings instead of IDs. Decide how later backend migrations should normalize these relationships.
-- Fee totals, attendance percentages, test results, and example dashboard metrics include hardcoded or locally computed values. Confirm which values are authoritative and which calculations belong on the backend.
-- The admission workflow currently deletes matching student records when an application is saved with a status other than Approved. Confirm whether this is intended; it is potentially destructive.
-- PRN generation and uniqueness, attendance uniqueness per student/date, fee currency/rounding/refunds, receipt sequencing, exam timing/attempt rules, and ranking/percentile calculations need authoritative server rules.
+- Admissions still store course and batch names locally. Approval maps those names to active API IDs when possible; the admissions workflow itself is not migrated until B3.
+- Attendance uniqueness per student/date, fee currency/rounding/refunds, receipt sequencing, exam timing/attempt rules, and ranking/percentile calculations need authoritative server rules in B4–B8.
 - Exam duration is descriptive today; the client has no timer or persisted attempt. Browser tab-switch/copy restrictions can be bypassed and are not security controls.
 - File limits are inconsistent: notes allow up to 1 GiB, examination attachments up to 1 MiB, and the exam preview path has no common size cap. Define server-side MIME/size limits, malware scanning, storage, and retention.
 - The fee parser removes currency characters client-side; define canonical decimal precision, negative/invalid amount handling, and partial/overpayment/refund behavior.
-- Dashboard KPIs, check-in times, and several banner counts are demo values. Decide which should be computed from authoritative records.
-- Local mock feature data and IndexedDB note files are not migrated to the backend in B1c. Plan data migration, duplicate-PRN resolution, and orphan-reference handling before those features move.
+- Dashboard KPIs, check-in times, and several banner counts remain demo values. Decide which values should be computed from authoritative records.
+- Local mock feature data and IndexedDB note files are not migrated to the backend. Plan migration and orphan-reference handling before those features move.

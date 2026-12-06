@@ -13,6 +13,7 @@ const ChangePasswordPage = lazy(() => import("../features/auth/pages/ChangePassw
 const DashboardPage = lazy(() => import("../features/dashboard/pages/DashboardPage.jsx"));
 const NoticeBoardPage = lazy(() => import("../features/notices/pages/NoticeBoardPage.jsx"));
 const AcademyProfilePage = lazy(() => import("../features/academy-profile/pages/AcademyProfilePage.jsx"));
+const CoursesPage = lazy(() => import("../features/courses/pages/CoursesPage.jsx"));
 const StudentsPage = lazy(() => import("../features/students/pages/StudentsPage.jsx"));
 const StudentDetailPage = lazy(() => import("../features/students/pages/StudentDetailPage.jsx"));
 const AdmissionsPage = lazy(() => import("../features/admissions/pages/AdmissionsPage.jsx"));
@@ -97,10 +98,11 @@ export default function AppRouter() {
           <Route path="dashboard" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={DashboardPage} /></RoleRoute>} />
           <Route path="notices" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={NoticeBoardPage} /></RoleRoute>} />
           <Route path="academy-profile" element={<RoleRoute allowed={["admin"]}><LazyPage component={AcademyProfilePage} /></RoleRoute>} />
-          <Route path="students" element={<RoleRoute allowed={["admin"]}><LazyPage component={StudentsPage} /></RoleRoute>} />
+          <Route path="courses" element={<RoleRoute allowed={["admin"]}><LazyPage component={CoursesPage} /></RoleRoute>} />
+          <Route path="students" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={StudentsPage} /></RoleRoute>} />
           <Route path="students/:id" element={<RoleRoute allowed={["admin"]}><LazyPage component={StudentDetailPage} /></RoleRoute>} />
           <Route path="admissions" element={<RoleRoute allowed={["admin"]}><LazyPage component={AdmissionsPage} /></RoleRoute>} />
-          <Route path="batches" element={<RoleRoute allowed={["admin"]}><LazyPage component={BatchesPage} /></RoleRoute>} />
+          <Route path="batches" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={BatchesPage} /></RoleRoute>} />
           <Route path="attendance" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={AttendancePage} /></RoleRoute>} />
           <Route path="ground-management" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={GroundManagementPage} /></RoleRoute>} />
           <Route path="fees" element={<RoleRoute allowed={["admin", "student"]}><LazyPage component={FeesPage} /></RoleRoute>} />

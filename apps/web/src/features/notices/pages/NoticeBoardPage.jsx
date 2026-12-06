@@ -10,8 +10,8 @@ import { translate } from "../../../shared/i18n/index.js";
 export default function NoticeBoardPage() {
   const { user } = useAuth();
   const { locale } = useUI();
-  const studentsState = useStudent(user);
-  const noticesState = useNotice(user);
+  const studentsState = useStudent(user, { page: 1, pageSize: 100 });
+  const noticesState = useNotice(user, { page: 1, pageSize: 100, sort: "createdAt:desc" });
   const { data: students } = studentsState;
   const { data: records } = noticesState;
   if (user.role !== "admin") {

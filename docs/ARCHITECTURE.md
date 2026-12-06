@@ -32,12 +32,13 @@ apps/web/src/
 | `/dashboard` | `dashboard/pages/DashboardPage` | admin, teacher, student |
 | `/notices` | `notices/pages/NoticeBoardPage` | admin, teacher, student |
 | `/academy-profile` | `academy-profile/pages/AcademyProfilePage` | admin |
-| `/students` | `students/pages/StudentsPage` | admin |
+| `/courses` | `courses/pages/CoursesPage` | admin |
+| `/students` | `students/pages/StudentsPage` | admin, teacher, student |
 | `/students/:id` | `students/pages/StudentDetailPage` | admin |
 | `/admissions` | `admissions/pages/AdmissionsPage` | admin |
-| `/batches` | `batches/pages/BatchesPage` | admin |
+| `/batches` | `batches/pages/BatchesPage` | admin, teacher, student |
 | `/attendance` | `attendance/pages/AttendancePage` | admin, teacher, student |
-| `/ground-management` | `ground-management/pages/GroundManagementPage` | admin, teacher, student |
+| `/ground-management` | `ground-management/pages/GroundManagementPage` (daily training and facilities) | admin, teacher, student |
 | `/fees` | `fees/pages/FeesPage` | admin, student |
 | `/timetable` | `timetable/pages/TimetablePage` | admin, teacher, student |
 | `/teachers` | `trainers/pages/TrainersPage` | admin |
@@ -50,7 +51,9 @@ The central router is `apps/web/src/app/router.jsx`. Route pages are lazy-loaded
 
 ## Data flow and state
 
-Feature page → feature hook → async feature service → mapper → shared reactive mock storage (or API client when that feature's `USE_MOCK` is false). `useCollection` handles subscriptions, list query parameters, loading/error state, and create/update/remove actions. Feature services accept the current user for list and by-ID reads; mock selectors scope the result. Auth and academy-profile operations use the same-origin API. The backend now implements master-data APIs for courses, trainers, batches, students, notices, facilities, and timetable; the corresponding existing feature pages remain mock-backed until frontend integration.
+Feature page → feature hook → async feature service → mapper → shared reactive mock storage (or API client when that feature's `USE_MOCK` is false). Courses, trainers, batches, students, notices, facilities, and timetable now use the same-origin API. Their lists send server-side search, filters, sorting, and pagination; related entities are submitted by ID and joined display names come from API DTOs. Authorization and record scoping stay in the API policy layer rather than being repeated in these feature services. Students and trainers receive one-time credentials in a transient share modal; the client does not persist them.
+
+Admissions, attendance, fees, ground-training logs, examinations, notes, results, and dashboard data remain mock-backed. Admission approval creates a real student through the students service while leaving the application workflow mock-backed. The local mock store now writes non-migrated data to `veer-academy-data-v2`; the original `veer-academy-data` key is retained unchanged for the future B9 legacy export.
 
 `apps/web/src/shared/storage/localStore.js` keeps a snapshot and synchronous `subscribe`/`getDataSnapshot` primitives required by `useSyncExternalStore`; mutations notify subscribers, including cross-tab `storage` events. Feature hooks consume service-provided subscription methods rather than importing storage. Auth and locale preference persistence also go through services.
 
@@ -63,7 +66,7 @@ Cross-feature code imports public `index.js` exports. The dashboard service comp
 - Layout: `AppLayout`, `AuthLayout`, `Sidebar`, `Header`, `NotFoundPage`
 - UI: `Avatar`, `LanguageSelect`, `MetricCard`, `StatusPill`
 - Records: `DataPage`, `FeatureCrudPage`, `RecordModal`
-- Common hooks/utilities: `useCollection`, `usePageNavigation`, date/fee/identity/PRN helpers
+- Common hooks/utilities: `useCollection`, `usePageNavigation`, date/fee/identity helpers
 
 ## Adding a feature
 
@@ -79,6 +82,6 @@ The React app is in `apps/web`; the Worker API and static asset configuration ar
 
 The production custom domain is `shauryaacademy.primesolutions.app`; confirm it before deploying. A staging environment remains in the Wrangler config for isolation completeness but is unused and must not be deployed. The Worker config contains only the D1 `DB`, R2 `FILES`, and static `ASSETS` bindings. Migration `0003_master_data.sql` adds the seven master-data tables and their indexes. See [API.md](./API.md) for implemented endpoints and [DEPLOY.md](./DEPLOY.md) for user-run provisioning and deployment commands.
 
-API requests are same-origin only; no CORS is configured. The Vite development server proxies `/api` to the local Worker on port 8787. Use `npm run dev:all` for the web app and Worker, and `npm run db:migrate:local` to prepare local D1. Admins can create teacher and student logins through the master-data API; the existing feature pages continue to use mock data until frontend integration. See [DEPLOY.md](./DEPLOY.md) for local setup and user-run production commands.
+API requests are same-origin only; no CORS is configured. The Vite development server proxies `/api` to the local Worker on port 8787. Use `npm run dev:all` for the web app and Worker, and `npm run db:migrate:local` to prepare local D1. Admins can create teacher and student logins through the master-data API. See [API.md](./API.md) for implemented endpoints and [DEPLOY.md](./DEPLOY.md) for local setup and user-run production commands.
 
 The static and API CSP allow the PDF.js worker (`worker-src 'self' blob:`) and currently permit Google Fonts via `fonts.googleapis.com` and `fonts.gstatic.com` in addition to self. This is a compatibility exception to the original self-only font policy; tightening it will require checking the current font imports and may affect typography. Do not broaden CSP without reporting the compatibility issue.

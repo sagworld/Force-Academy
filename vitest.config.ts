@@ -7,7 +7,7 @@ const testMigrations = await readD1Migrations("./apps/api/migrations");
 
 export default defineWorkersConfig({
   test: {
-    include: ["apps/api/test/**/*.test.ts", "shared/**/*.test.ts"],
+    include: ["apps/api/test/**/*.test.ts", "shared/**/*.test.{js,ts}"],
     poolOptions: {
       workers: {
         wrangler: {

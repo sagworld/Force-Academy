@@ -942,8 +942,8 @@ async function resetLinkedPassword(
   rejectUnknownQuery(context);
   const id = idValue.parse(context.req.param("id"));
   const linkedUser = await context.env.DB.prepare(
-    `SELECT id FROM users WHERE ${resource === "students" ? "student_id" : "trainer_id"} = ? LIMIT 1`,
-  ).bind(id).first<{ id: string }>();
+    `SELECT id, login_id AS loginId FROM users WHERE ${resource === "students" ? "student_id" : "trainer_id"} = ? LIMIT 1`,
+  ).bind(id).first<{ id: string; loginId: string }>();
   const entity = await context.env.DB.prepare(
     `SELECT id FROM ${config.table} WHERE id = ?`,
   ).bind(id).first<{ id: string }>();
@@ -962,7 +962,7 @@ async function resetLinkedPassword(
     auditEntityId: id,
     ip: requestIp(context),
   });
-  return context.json({ data: { temporaryPassword } });
+  return context.json({ data: { loginId: linkedUser.loginId, temporaryPassword } });
 }
 
 export function registerMasterDataRoutes(app: Hono<AppEnvironment>): void {

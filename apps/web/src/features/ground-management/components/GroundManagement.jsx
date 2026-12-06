@@ -13,12 +13,9 @@ export function GroundManagement({ user, students, batches = [], entries, target
   const t = (value) => translate(locale, value);
   const today = localDateKey(new Date());
   const isStudent = user.role === "student";
-  const teacherBatchNames = new Set(batches.filter((batch) => batch.trainer === user.name).map((batch) => batch.name));
-  const managedStudents = user.role === "teacher"
-    ? students.filter((student) => teacherBatchNames.has(student.batch))
-    : students;
-  const ownStudent = students.find((student) => student.name === user.name);
-  const ownStudentId = ownStudent?.id || `SELF-${user.email}`;
+  const managedStudents = students;
+  const ownStudent = students.find((student) => student.id === user.studentId);
+  const ownStudentId = ownStudent?.id || user.studentId;
   const [selectedDate, setSelectedDate] = useState(today);
   const [form, setForm] = useState(createEmptyGroundForm);
   const [formError, setFormError] = useState("");
@@ -46,6 +43,9 @@ export function GroundManagement({ user, students, batches = [], entries, target
 
   const studentsById = new Map(managedStudents.map((student) => [student.id, student]));
   const selectedLogs = entries.filter((entry) => entry.date === selectedDate && studentsById.has(entry.studentId));
+  const orphanedLogs = user.role === "admin"
+    ? entries.filter((entry) => entry.date === selectedDate && !studentsById.has(entry.studentId))
+    : [];
   const average = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
   const validRuns = (entry) => normalizeGroundEntry(entry).runs
     .filter((run) => Number(run.distanceMeters) > 0 && Number(run.timeSeconds) > 0)
@@ -278,7 +278,7 @@ export function GroundManagement({ user, students, batches = [], entries, target
       const entry = selectedLogs.find((item) => item.studentId === student.id);
       return { student, entry, assessment: getAssessment(entry, student) };
     })
-    .filter(({ student, entry }) => `${student.name} ${student.batch} ${entry ? getRunSummary(entry) : ""} ${entry ? getShotPutSummary(entry) : ""} ${entry ? getOtherActivitySummary(entry) : ""} ${entry?.notes || ""}`.toLowerCase().includes(search.toLowerCase()));
+    .filter(({ student, entry }) => `${student.name} ${student.batchName || student.batch || ""} ${entry ? getRunSummary(entry) : ""} ${entry ? getShotPutSummary(entry) : ""} ${entry ? getOtherActivitySummary(entry) : ""} ${entry?.notes || ""}`.toLowerCase().includes(search.toLowerCase()));
 
   return <div className="ground-page">
     <div className="page-intro">
@@ -296,13 +296,18 @@ export function GroundManagement({ user, students, batches = [], entries, target
       <div className="ground-table-scroll"><table className="ground-table ground-admin-table"><thead><tr><th>{t("Student")}</th><th>{t("Batch")}</th><th>{t(activeReportTab === "other" ? "Other activities" : activeReportTab === "shotPut" ? "Shot put" : activeReportTab === "100" ? "100 m" : "1600 m")}</th><th>{t("Assessment")}</th><th>{t("Notes")}</th><th>{t("Actions")}</th></tr></thead><tbody>
         {rows.map(({ student, entry, assessment }) => <tr key={student.id}>
           <td><div className="ground-student-cell"><Avatar {...student} /><div><b>{student.name}</b><small>{student.id}</small></div></div></td>
-          <td>{t(student.batch)}</td>
+          <td>{t(student.batchName || student.batch || "Deleted batch")}</td>
           <td className={(activeReportTab === "shotPut" && assessment.shotPutLow) || (activeReportTab === "100" && assessment.run100mLow) || (activeReportTab === "1600" && assessment.run1600mLow) ? "ground-low-value" : ""}>{activeReportTab === "other" ? (entry ? getOtherActivitySummary(entry) : "—") : getBestWorstSummary(entry, activeReportTab)}</td>
           <td><span className={`ground-assessment ground-${assessment.tone}`}><i />{assessment.text}</span></td>
           <td className="ground-note-cell">{entry?.notes || "—"}</td>
           <td><button type="button" className="ground-edit-entry-button" title={t(entry ? "Edit training log" : "Add training log")} aria-label={`${t(entry ? "Edit training log" : "Add training log")} — ${student.name}`} onClick={() => setAdminEditing({ student, entry, date: selectedDate })}><Settings2 size={15} /></button></td>
         </tr>)}
-        {rows.length === 0 && <tr><td className="ground-empty" colSpan="6">{managedStudents.length ? t("No student records match your search.") : t("No training entries for this date yet.")}</td></tr>}
+        {orphanedLogs.map((entry) => <tr key={`orphan-${entry.id}`}>
+          <td>{t("Deleted student")}</td><td>{t("Deleted batch")}</td>
+          <td>{activeReportTab === "other" ? getOtherActivitySummary(entry) : activeReportTab === "shotPut" ? getShotPutSummary(entry) : getRunSummary(entry)}</td>
+          <td>—</td><td>{entry.notes || "—"}</td><td>—</td>
+        </tr>)}
+        {rows.length === 0 && orphanedLogs.length === 0 && <tr><td className="ground-empty" colSpan="6">{managedStudents.length ? t("No student records match your search.") : t("No training entries for this date yet.")}</td></tr>}
       </tbody></table></div>
       <div className="ground-table-footer"><span>{t("Reports submitted")}: <b>{submittedIds.size}</b> / {managedStudents.length}</span><span>{needsAttention.length} {t("Needs attention").toLowerCase()}</span></div>
     </section>

@@ -3,7 +3,6 @@ import {
   getDataSnapshot, readData, subscribeToData, updateStoredData,
 } from "../../../shared/storage/index.js";
 import { apiClient } from "../../../services/apiClient.js";
-import { findStudentForUser, recordBelongsToStudent } from "../../../shared/utils/identity.js";
 import { groundMapper } from "../mappers/groundMapper.js";
 import { mockDelay } from "../../../shared/utils/mockDelay.js";
 
@@ -11,21 +10,7 @@ export const USE_MOCK = true;
 
 function selectGroundLogsForUser(user, data) {
   const entries = (data.groundLogs || []).map(groundMapper.fromStored);
-  if (user?.role === "admin") return entries;
-  if (user?.role === "teacher") {
-    const batchNames = new Set((data.batches || [])
-      .filter((batch) => batch.trainer === user.name)
-      .map((batch) => batch.name));
-    return entries.filter((entry) => batchNames.has(entry.batch));
-  }
-  if (user?.role !== "student") return [];
-  const student = findStudentForUser(data.students || [], user);
-  if (!student) {
-    const username = String(user?.name || "").trim().toLowerCase();
-    return entries.filter((entry) =>
-      String(entry.name || "").trim().toLowerCase() === username);
-  }
-  return entries.filter((entry) => recordBelongsToStudent(entry, student));
+  return ["admin", "teacher", "student"].includes(user?.role) ? entries : [];
 }
 
 const groundLogCollection = createCollectionService("groundLogs", selectGroundLogsForUser, {

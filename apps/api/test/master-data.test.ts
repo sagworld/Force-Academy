@@ -351,7 +351,9 @@ describe("B2a master-data APIs", () => {
       method: "POST",
     });
     expect(reset.status).toBe(200);
-    expect(await reset.json()).toMatchObject({ data: { temporaryPassword: expect.any(String) } });
+    expect(await reset.json()).toMatchObject({
+      data: { loginId: credentials.loginId, temporaryPassword: expect.any(String) },
+    });
     const audit = await database.prepare(
       "SELECT details FROM audit_log WHERE entity_id = ?",
     ).bind(trainerId).all<{ details: string }>();

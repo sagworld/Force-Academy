@@ -1,5 +1,5 @@
 import {
-  Bell, CalendarClock, CalendarDays, ClipboardCheck, Dumbbell, FileText,
+  Bell, BookOpen, CalendarClock, CalendarDays, ClipboardCheck, Dumbbell, FileText,
   GraduationCap, LayoutDashboard, ShieldCheck, Trophy, UserPlus, Users, Wallet,
 } from "lucide-react";
 
@@ -10,6 +10,7 @@ export const navigation = [
     { name: "Academy Profile", icon: ShieldCheck },
   ] },
   { section: "ACADEMY", items: [
+    { name: "Courses", icon: BookOpen },
     { name: "Students", icon: Users },
     { name: "Admissions", icon: UserPlus },
     { name: "Batches & Classes", icon: CalendarDays },
@@ -27,9 +28,9 @@ export const navigation = [
 ];
 
 export const rolePages = {
-  admin: ["Dashboard", "Notice Board", "Academy Profile", "Students", "Admissions", "Batches & Classes", "Class Attendance", "Ground Management", "Fees & Payments", "Timetable", "Teachers & Trainers", "Notes", "Examinations", "Results & Rankings"],
-  teacher: ["Dashboard", "Notice Board", "Timetable", "Class Attendance", "Ground Management", "Notes", "Examinations", "Results & Rankings"],
-  student: ["Dashboard", "Notice Board", "Timetable", "Class Attendance", "Ground Management", "Fees & Payments", "Notes", "Examinations", "Results & Rankings"],
+  admin: ["Dashboard", "Notice Board", "Academy Profile", "Courses", "Students", "Admissions", "Batches & Classes", "Class Attendance", "Ground Management", "Fees & Payments", "Timetable", "Teachers & Trainers", "Notes", "Examinations", "Results & Rankings"],
+  teacher: ["Dashboard", "Notice Board", "Students", "Batches & Classes", "Timetable", "Class Attendance", "Ground Management", "Notes", "Examinations", "Results & Rankings"],
+  student: ["Dashboard", "Notice Board", "Students", "Batches & Classes", "Timetable", "Class Attendance", "Ground Management", "Fees & Payments", "Notes", "Examinations", "Results & Rankings"],
 };
 
 export const roleWritePages = {
@@ -42,6 +43,7 @@ export const pagePaths = {
   Dashboard: "/dashboard",
   "Notice Board": "/notices",
   "Academy Profile": "/academy-profile",
+  Courses: "/courses",
   Students: "/students",
   Admissions: "/admissions",
   "Batches & Classes": "/batches",
@@ -63,6 +65,7 @@ export const weekdayOrder = ["Monday", "Tuesday", "Wednesday", "Thursday", "Frid
 
 export const resourceForPage = {
   "Notice Board": "notices",
+  Courses: "courses",
   Timetable: "timetable",
   Students: "students", Admissions: "admissions", "Batches & Classes": "batches",
   "Class Attendance": "attendance", "Ground Management": "grounds", "Fees & Payments": "payments",
@@ -71,6 +74,7 @@ export const resourceForPage = {
 };
 
 export const columnDefinitions = {
+  Courses: [["name", "Course"], ["feeAmount", "Default fee"], ["status", "Status"]],
   "Notice Board": [["name", "Notice title"], ["description", "Message"], ["date", "Date"], ["audience", "Audience"], ["status", "Status"]],
   Timetable: [["batch", "Batch"], ["day", "Day"], ["startTime", "Start time"], ["endTime", "End time"], ["activityType", "Session type"], ["name", "Activity"], ["location", "Location"], ["trainer", "Trainer"], ["status", "Status"]],
   Students: [["name", "Student"], ["prn", "PRN Number"], ["id", "Student ID"], ["course", "Course"], ["batch", "Batch"], ["parentPhone", "Parent contact"], ["attendance", "Attendance"], ["status", "Status"]],
@@ -86,6 +90,7 @@ export const columnDefinitions = {
 };
 
 export const headings = {
+  Courses: ["Courses", ""],
   "Notice Board": ["Notice board", ""],
   Timetable: ["Timetable management", ""],
   Students: ["Student directory", ""],

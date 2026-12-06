@@ -30,11 +30,11 @@ function normalizeApiList(response, mapper, options) {
       details: response,
     });
   }
-  const page = Number(options.page) || 1;
-  const pageSize = Number(options.pageSize) || records.length;
+  const page = Number(response?.meta?.page ?? options.page) || 1;
+  const pageSize = Number(response?.meta?.pageSize ?? options.pageSize) || records.length;
   return {
     data: records.map(mapper.fromApi),
-    total: Number(response?.total ?? records.length),
+    total: Number(response?.meta?.total ?? response?.total ?? records.length),
     page,
     pageSize,
     unfilteredData: Array.isArray(response?.unfilteredData)
@@ -46,14 +46,23 @@ function normalizeApiList(response, mapper, options) {
 
 function queryString(options) {
   const params = new URLSearchParams();
-  ["search", "filter", "page", "pageSize", "sortBy", "sortDirection", "includeSummary"].forEach((key) => {
+  ["search", "page", "pageSize", "includeArchived"].forEach((key) => {
     if (options[key] !== undefined && options[key] !== null && options[key] !== "") {
       params.set(key, String(options[key]));
     }
   });
-  if (options.filters && Object.keys(options.filters).length) {
-    params.set("filters", JSON.stringify(options.filters));
+  if (options.sort) {
+    params.set("sort", String(options.sort));
+  } else if (options.sortBy) {
+    params.set("sort", `${options.sortBy}:${options.sortDirection === "desc" ? "desc" : "asc"}`);
   }
+  const filters = { ...(options.filters || {}) };
+  if (options.filter && options.filter !== "All records") filters.status = options.filter;
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "" && value !== "All records") {
+      params.set(key, String(value));
+    }
+  });
   const query = params.toString();
   return query ? `?${query}` : "";
 }
@@ -122,9 +131,10 @@ export function createCollectionService(collectionName, selectForUser, {
     return (await list({ user })).data.find((record) => record.id === id) || null;
   }
 
-  async function create(record) {
+  async function create(record, options = {}) {
     if (!useMock) {
-      const response = await apiClient.post(endpoint, mapper.toApi(record));
+      const suffix = options.force ? "?force=true" : "";
+      const response = await apiClient.post(`${endpoint}${suffix}`, mapper.toApi(record));
       return mapper.fromApi(response?.data ?? response);
     }
     await mockDelay();
@@ -143,9 +153,10 @@ export function createCollectionService(collectionName, selectForUser, {
     return created;
   }
 
-  async function update(id, patch) {
+  async function update(id, patch, options = {}) {
     if (!useMock) {
-      const response = await apiClient.put(`${endpoint}/${encodeURIComponent(id)}`, mapper.toApi(patch));
+      const suffix = options.force ? "?force=true" : "";
+      const response = await apiClient.put(`${endpoint}/${encodeURIComponent(id)}${suffix}`, mapper.toApi(patch));
       return mapper.fromApi(response?.data ?? response);
     }
     await mockDelay();
@@ -182,6 +193,21 @@ export function createCollectionService(collectionName, selectForUser, {
     return removed;
   }
 
+  async function restore(id) {
+    if (!useMock) {
+      const response = await apiClient.post(`${endpoint}/${encodeURIComponent(id)}/restore`);
+      return mapper.fromApi(response?.data ?? response);
+    }
+    throw new Error(`Restore is not supported for mock collection ${collectionName}.`);
+  }
+
+  async function resetPassword(id) {
+    if (!useMock) {
+      return apiClient.post(`${endpoint}/${encodeURIComponent(id)}/reset-password`);
+    }
+    throw new Error(`Password reset is not supported for mock collection ${collectionName}.`);
+  }
+
   return {
     list,
     getAll,
@@ -190,6 +216,8 @@ export function createCollectionService(collectionName, selectForUser, {
     create,
     update,
     remove,
+    restore,
+    resetPassword,
     subscribe: subscribeToData,
     getSnapshot: getDataSnapshot,
   };

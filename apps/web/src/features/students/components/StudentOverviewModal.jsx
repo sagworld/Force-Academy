@@ -6,23 +6,14 @@ import { Avatar, StatusPill } from "../../../shared/components/ui/index.js";
 
 export function StudentOverviewModal({ student, data, onClose, locale }) {
   const t = (value) => translate(locale, value);
-  const attendanceRecords = (data.attendance || []).filter((record) =>
-    record.studentId === student.id
-    || record.name?.trim().toLowerCase() === student.name?.trim().toLowerCase()
-  );
-  const groundRecord = (data.groundLogs || []).find((record) =>
-    record.studentId === student.id
-    || record.name?.trim().toLowerCase() === student.name?.trim().toLowerCase()
-  );
-  const paymentRecords = (data.payments || []).filter((record) =>
-    record.studentId === student.id
-    || record.name?.trim().toLowerCase() === student.name?.trim().toLowerCase()
-  );
+  const attendanceRecords = (data.attendance || []).filter((record) => record.studentId === student.id);
+  const groundRecord = (data.groundLogs || []).find((record) => record.studentId === student.id);
+  const paymentRecords = (data.payments || []).filter((record) => record.studentId === student.id);
   const presentCount = attendanceRecords.filter((record) => ["Present", "Late"].includes(record.status)).length;
   const details = [
     ["PRN Number", student.prn],
-    ["Course", student.course],
-    ["Batch", student.batch],
+    ["Course", student.courseName || (student.courseId ? "Deleted course" : "—")],
+    ["Batch", student.batchName || (student.batchId ? "Deleted batch" : "—")],
     ["Phone number", student.phone],
     ["Age", student.age],
     ["Date of birth", student.dob],

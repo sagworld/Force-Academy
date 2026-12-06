@@ -4,6 +4,7 @@ import process from "node:process";
 
 const children = [
   spawn(process.execPath, [resolve("node_modules/vite/bin/vite.js")], {
+    cwd: resolve("apps/web"),
     stdio: "inherit",
   }),
   spawn(process.execPath, [

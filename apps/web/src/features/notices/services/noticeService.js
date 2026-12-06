@@ -1,32 +1,14 @@
 import { createCollectionService } from "../../../shared/storage/collectionStore.js";
-import { findStudentForUser } from "../../../shared/utils/identity.js";
 import { noticeMapper } from "../mappers/noticeMapper.js";
 
-function selectNoticesForUser(user, data) {
-  const notices = Array.isArray(data.notices) ? data.notices : [];
-  if (user?.role === "admin") return notices;
-  if (!["teacher", "student"].includes(user?.role)) return [];
-  const student = findStudentForUser(data.students || [], user);
-  const audience = user.role === "teacher"
-    ? new Set((data.batches || [])
-      .filter((batch) => batch.trainer === user.name)
-      .map((batch) => batch.name))
-    : new Set([student?.batch]);
-  return notices.filter((notice) => {
-    if (notice.status?.toLowerCase() !== "published") return false;
-    const noticeAudience = notice.audience || "All students";
-    return ["All students", "All batches"].includes(noticeAudience) || audience.has(noticeAudience);
-  });
-}
-
-export const USE_MOCK = true;
-export const noticeService = createCollectionService("notices", selectNoticesForUser, {
+export const USE_MOCK = false;
+export const noticeService = createCollectionService("notices", null, {
   mapper: noticeMapper,
   useMock: USE_MOCK,
   endpoint: "notices",
 });
 export async function getNoticesForUser(user) {
-  return noticeService.getForUser(user);
+  return (await noticeService.list({ page: 1, pageSize: 100, user })).data;
 }
 export async function getNotices(user) {
   return noticeService.getAll(user);

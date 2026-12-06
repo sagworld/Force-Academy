@@ -17,23 +17,20 @@ export function ClassAttendance({ user, students, batches = [], records, onSave,
   const [statuses, setStatuses] = useState({});
   const [error, setError] = useState("");
   const canManageAttendance = user.role === "admin" || user.role === "teacher";
-  const teacherBatchNames = new Set(batches.filter((batch) => batch.trainer === user.name).map((batch) => batch.name));
-  const managedStudents = user.role === "teacher"
-    ? students.filter((student) => teacherBatchNames.has(student.batch))
-    : students;
-  const ownStudent = students.find((student) => student.name === user.name);
+  const managedStudents = students;
+  const ownStudent = students.find((student) => student.id === user.studentId);
   const ownRecords = records.filter((record) => ownStudent
-    ? record.studentId === ownStudent.id || (!record.studentId && record.name === user.name)
-    : record.name === user.name);
+    ? record.studentId === ownStudent.id
+    : false);
   const visibleRecords = user.role === "teacher"
-    ? records.filter((record) => teacherBatchNames.has(record.batch))
+    ? records.filter((record) => managedStudents.some((student) => student.id === record.studentId))
     : records;
   const monthRecords = (canManageAttendance ? visibleRecords : ownRecords).filter((record) => attendanceDateKey(record.date).startsWith(selectedMonth));
   const dayRecords = visibleRecords.filter((record) => attendanceDateKey(record.date) === selectedDate);
   const [selectedCourse, setSelectedCourse] = useState("All courses");
   const [selectedSession, setSelectedSession] = useState("All batches");
   const [selectedTrainer, setSelectedTrainer] = useState(user.role === "teacher" ? user.name : "All trainers");
-  const relevantBatches = user.role === "teacher" ? batches.filter((batch) => teacherBatchNames.has(batch.name)) : batches;
+  const relevantBatches = batches;
   const courses = [...new Set([...relevantBatches.map((batch) => batch.course), ...managedStudents.map((student) => student.course)].filter(Boolean))];
   const trainers = [...new Set(relevantBatches.map((batch) => batch.trainer).filter(Boolean))];
   const availableBatches = [...new Set(relevantBatches
@@ -41,15 +38,13 @@ export function ClassAttendance({ user, students, batches = [], records, onSave,
     .filter((batch) => selectedTrainer === "All trainers" || batch.trainer === selectedTrainer)
     .map((batch) => batch.name)
     .filter(Boolean))];
-  const studentBatch = (student) => batches.find((batch) => batch.name === student.batch);
+  const studentBatch = (student) => batches.find((batch) => batch.id === student.batchId);
   const visibleStudents = managedStudents.filter((student) =>
     (selectedCourse === "All courses" || student.course === selectedCourse)
     && (selectedSession === "All batches" || student.batch === selectedSession)
     && (selectedTrainer === "All trainers" || studentBatch(student)?.trainer === selectedTrainer));
   const orphanedDayRecords = canManageAttendance
-    ? dayRecords.filter((record) => !managedStudents.some((student) => record.studentId
-      ? student.id === record.studentId
-      : student.name === record.name))
+    ? dayRecords.filter((record) => !managedStudents.some((student) => student.id === record.studentId))
     : [];
   const displayBatch = (batchName) => batchName && batches.some((batch) => batch.name === batchName)
     ? t(batchName)
@@ -59,7 +54,7 @@ export function ClassAttendance({ user, students, batches = [], records, onSave,
 
   useEffect(() => {
     const savedStatuses = Object.fromEntries(dayRecords.map((record) => {
-      const student = students.find((item) => item.id === record.studentId || item.name === record.name);
+      const student = students.find((item) => item.id === record.studentId);
       return student ? [student.id, record.status] : null;
     }).filter(Boolean));
     setStatuses(savedStatuses);
