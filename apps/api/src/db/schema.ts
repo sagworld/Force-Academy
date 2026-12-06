@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -325,6 +326,104 @@ export const notes = sqliteTable(
     index("notes_status_idx").on(table.status),
     index("notes_created_by_idx").on(table.createdBy),
     index("notes_file_id_idx").on(table.fileId),
+  ],
+);
+
+export const exams = sqliteTable("exams", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  subject: text("subject").notNull(),
+  description: text("description"),
+  scheduledAt: text("scheduled_at").notNull(),
+  closesAt: text("closes_at"),
+  durationMinutes: integer("duration_minutes").notNull(),
+  status: text("status", { enum: ["Draft", "Scheduled", "Closed"] }).notNull(),
+  attachmentFileId: text("attachment_file_id").references(() => files.id, { onDelete: "set null" }),
+  createdBy: text("created_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+  archivedAt: text("archived_at"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("exams_status_check", sql`${table.status} IN ('Draft', 'Scheduled', 'Closed')`),
+  check("exams_duration_minutes_check", sql`${table.durationMinutes} BETWEEN 1 AND 600`),
+  index("exams_status_idx").on(table.status),
+  index("exams_scheduled_at_idx").on(table.scheduledAt),
+  index("exams_created_by_idx").on(table.createdBy),
+  index("exams_attachment_file_id_idx").on(table.attachmentFileId),
+  index("exams_archived_at_idx").on(table.archivedAt),
+]);
+
+export const examBatches = sqliteTable("exam_batches", {
+  examId: text("exam_id").notNull().references(() => exams.id, { onDelete: "cascade" }),
+  batchId: text("batch_id").notNull().references(() => batches.id, { onDelete: "restrict" }),
+}, (table) => [
+  uniqueIndex("exam_batches_exam_batch_unique").on(table.examId, table.batchId),
+  index("exam_batches_batch_id_idx").on(table.batchId),
+]);
+
+export const examQuestions = sqliteTable("exam_questions", {
+  id: text("id").primaryKey(),
+  examId: text("exam_id").notNull().references(() => exams.id, { onDelete: "cascade" }),
+  position: integer("position").notNull(),
+  text: text("text").notNull(),
+  options: text("options").notNull(),
+  correctIndex: integer("correct_index").notNull(),
+  createdAt: text("created_at").notNull(),
+}, (table) => [
+  uniqueIndex("exam_questions_exam_position_unique").on(table.examId, table.position),
+  index("exam_questions_exam_id_idx").on(table.examId),
+]);
+
+export const examAttempts = sqliteTable("exam_attempts", {
+  id: text("id").primaryKey(),
+  examId: text("exam_id").notNull().references(() => exams.id, { onDelete: "restrict" }),
+  studentId: text("student_id").notNull().references(() => students.id, { onDelete: "restrict" }),
+  startedAt: text("started_at").notNull(),
+  deadlineAt: text("deadline_at").notNull(),
+  submittedAt: text("submitted_at"),
+  status: text("status", { enum: ["InProgress", "Submitted", "AutoSubmitted"] }).notNull(),
+  score: integer("score"),
+  total: integer("total"),
+  violationCount: integer("violation_count").notNull().default(0),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  uniqueIndex("exam_attempts_exam_student_unique").on(table.examId, table.studentId),
+  index("exam_attempts_exam_id_idx").on(table.examId),
+  index("exam_attempts_student_id_idx").on(table.studentId),
+  index("exam_attempts_status_idx").on(table.status),
+]);
+
+export const examAnswers = sqliteTable("exam_answers", {
+  attemptId: text("attempt_id").notNull().references(() => examAttempts.id, { onDelete: "cascade" }),
+  questionId: text("question_id").notNull().references(() => examQuestions.id, { onDelete: "cascade" }),
+  selectedIndex: integer("selected_index"),
+}, (table) => [
+  uniqueIndex("exam_answers_attempt_question_unique").on(table.attemptId, table.questionId),
+  index("exam_answers_question_id_idx").on(table.questionId),
+]);
+
+export const results = sqliteTable("results", {
+  id: text("id").primaryKey(),
+  examId: text("exam_id").notNull().references(() => exams.id, { onDelete: "restrict" }),
+  studentId: text("student_id").notNull().references(() => students.id, { onDelete: "restrict" }),
+  attemptId: text("attempt_id").notNull().references(() => examAttempts.id, { onDelete: "cascade" }),
+  score: integer("score").notNull(),
+  total: integer("total").notNull(),
+  percentage: real("percentage").notNull(),
+  rank: integer("rank").notNull(),
+  percentile: real("percentile").notNull(),
+  label: text("label").notNull(),
+  publishedAt: text("published_at"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  uniqueIndex("results_attempt_id_unique").on(table.attemptId),
+  uniqueIndex("results_exam_student_unique").on(table.examId, table.studentId),
+  index("results_exam_id_idx").on(table.examId),
+  index("results_student_id_idx").on(table.studentId),
+  index("results_published_at_idx").on(table.publishedAt),
+  index("results_exam_score_idx").on(table.examId, table.score),
   ],
 );
 

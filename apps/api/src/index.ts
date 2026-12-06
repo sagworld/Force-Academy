@@ -6,10 +6,13 @@ import { registerAttendanceRoutes } from "./attendance/routes.js";
 import { registerFeeRoutes } from "./fees/routes.js";
 import { registerFileRoutes } from "./files/routes.js";
 import { sweepR2Files } from "./files/service.js";
+import { registerExamRoutes } from "./exams/routes.js";
+import { finalizeOverdueAttempts } from "./exams/grading.js";
 import { registerNoteRoutes } from "./notes/routes.js";
 import { sessionMiddleware } from "./auth.js";
 import { errorResponse, handleApiError } from "./errors.js";
 import { registerMasterDataRoutes } from "./master-data/routes.js";
+import { registerResultRoutes } from "./results/routes.js";
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -107,6 +110,8 @@ export function createApp(includeTestRoutes = false) {
   registerFeeRoutes(app);
   registerFileRoutes(app);
   registerNoteRoutes(app);
+  registerExamRoutes(app);
+  registerResultRoutes(app);
 
   app.notFound((context) => {
     const pathname = new URL(context.req.url).pathname;
@@ -133,6 +138,7 @@ const worker: ExportedHandler<WorkerBindings> = {
     executionContext.waitUntil(Promise.all([
       deleteExpiredSessions(env.DB, now),
       sweepR2Files(env.DB, env.FILES, now),
+      finalizeOverdueAttempts(env.DB, now),
     ]));
   },
 };

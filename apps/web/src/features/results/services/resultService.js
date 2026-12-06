@@ -1,47 +1,57 @@
-import { createCollectionService } from "../../../shared/storage/collectionStore.js";
-import { findStudentForUser, recordBelongsToStudent } from "../../../shared/utils/identity.js";
+import { apiClient } from "../../../services/apiClient.js";
 import { resultMapper } from "../mappers/resultMapper.js";
 
-function selectResultsForUser(user, data) {
-  const results = Array.isArray(data.results) ? data.results : [];
-  if (user?.role === "admin") return results;
-  if (user?.role === "teacher") {
-    const batchNames = new Set((data.batches || [])
-      .filter((batch) => batch.trainer === user.name)
-      .map((batch) => batch.name));
-    return results.filter((result) => batchNames.has(result.batch));
-  }
-  if (user?.role !== "student") return [];
-  const student = findStudentForUser(data.students || [], user);
-  if (!student) {
-    const username = String(user?.name || "").trim().toLowerCase();
-    return results.filter((result) =>
-      String(result.name || "").trim().toLowerCase() === username);
-  }
-  return results.filter((result) => recordBelongsToStudent(result, student));
+export const USE_MOCK = false;
+
+function queryString(values = {}) {
+  const params = new URLSearchParams();
+  Object.entries(values).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "" && key !== "user") {
+      params.set(key, String(value));
+    }
+  });
+  const query = params.toString();
+  return query ? `?${query}` : "";
 }
 
-export const USE_MOCK = true;
-export const resultService = createCollectionService("results", selectResultsForUser, {
-  mapper: resultMapper,
-  useMock: USE_MOCK,
-  endpoint: "results",
-});
+export async function listResults(options = {}) {
+  const response = await apiClient.get(`results${queryString(options)}`);
+  if (!Array.isArray(response?.data)) {
+    throw new Error("The results API response must contain a data array.");
+  }
+  return {
+    data: response.data.map(resultMapper.fromApi),
+    total: Number(response.meta?.total ?? response.data.length),
+    page: Number(response.meta?.page ?? 1),
+    pageSize: Number(response.meta?.pageSize ?? response.data.length),
+  };
+}
+
 export async function getResultsForUser(user) {
-  return resultService.getForUser(user);
+  return (await listResults({ user, page: 1, pageSize: 100 })).data;
 }
+
 export async function getResults(user) {
-  return resultService.getAll(user);
+  return getResultsForUser(user);
 }
-export async function getResultById(id, options) {
-  return resultService.getById(id, options);
+
+export async function getResultById(id) {
+  const response = await apiClient.get(`results/${encodeURIComponent(id)}`);
+  const record = response?.data ?? response;
+  return record ? resultMapper.fromApi(record) : null;
 }
-export async function createResult(record) {
-  return resultService.create(record);
+
+export async function publishResults(examId) {
+  return apiClient.post(`exams/${encodeURIComponent(examId)}/results/publish`, {});
 }
-export async function updateResult(id, record) {
-  return resultService.update(id, record);
+
+export async function unpublishResults(examId) {
+  return apiClient.post(`exams/${encodeURIComponent(examId)}/results/unpublish`, {});
 }
-export async function deleteResult(id) {
-  return resultService.remove(id);
-}
+
+export const resultService = {
+  list: async (options = {}) => listResults(options),
+  getForUser: getResultsForUser,
+  getAll: getResults,
+  getById: getResultById,
+};

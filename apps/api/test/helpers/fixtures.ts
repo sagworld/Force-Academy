@@ -54,6 +54,12 @@ export async function resetDatabaseAndCreateUsers(): Promise<{
   await database.batch([
     database.prepare("DELETE FROM sessions"),
     database.prepare("DELETE FROM notes"),
+    database.prepare("DELETE FROM results"),
+    database.prepare("DELETE FROM exam_answers"),
+    database.prepare("DELETE FROM exam_attempts"),
+    database.prepare("DELETE FROM exam_questions"),
+    database.prepare("DELETE FROM exam_batches"),
+    database.prepare("DELETE FROM exams"),
     database.prepare("DELETE FROM attendance"),
     database.prepare("DELETE FROM payments"),
     database.prepare("DELETE FROM admissions"),

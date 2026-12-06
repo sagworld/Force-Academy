@@ -1,3 +1,10 @@
-import { createRecordMapper } from "../../../shared/utils/createRecordMapper.js";
-
-export const resultMapper = createRecordMapper();
+export const resultMapper = {
+  fromApi(record) {
+    return {
+      ...record,
+      name: record.studentName,
+      batch: record.batchName,
+      scoreDisplay: `${record.score} / ${record.total}`,
+    };
+  },
+};

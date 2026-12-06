@@ -4,13 +4,14 @@ import { CalendarDays, Check, Clock3, Download, FileText } from "lucide-react";
 import { weekdayOrder, headings } from "../../../shared/constants/index.js";
 import { translate } from "../../../shared/i18n/index.js";
 import { NoteDownloadLink } from "../../notes/index.js";
+import { getFileContentUrl } from "../../../services/fileService.js";
 
 
 import { StatusPill } from "../../../shared/components/ui/index.js";
 import { StudentExamRunner } from "./StudentExamRunner.jsx";
 
 export function StudentReadOnlyPage({
-  page, user, students, batches = [], trainers = [], records, locale,
+  page, user, students = [], batches = [], trainers = [], records, locale, onRefresh,
 }) {
   const t = (value) => translate(locale, value);
   const [activeExam, setActiveExam] = useState(null);
@@ -25,7 +26,7 @@ export function StudentReadOnlyPage({
     "Notice Board": [["name", "Notice title"], ["description", "Message"], ["date", "Date"], ["audience", "Audience"]],
     Notes: [["name", "Notes title"], ["subject", "Subject"], ["attachment", "Attachment"], ["status", "Status"]],
     Examinations: [["name", "Examination"], ["subject", "Subject"], ["date", "Date & time"], ["duration", "Duration"], ["status", "Status"]],
-    "Results & Rankings": [["name", "Student"], ["score", "Score"], ["percentile", "Percentile"], ["batch", "Batch"], ["status", "Performance"]],
+    "Results & Rankings": [["examTitle", "Examination"], ["score", "Score"], ["rank", "Rank"], ["percentile", "Percentile"], ["label", "Performance"]],
   };
   const visibleRecords = page === "Timetable"
     ? records.filter((record) => record.status !== "Cancelled")
@@ -35,19 +36,23 @@ export function StudentReadOnlyPage({
     : page === "Notes"
     ? records.filter((record) => record.status?.toLowerCase() === "published" && record.attachment?.id)
     : page === "Examinations"
-      ? records.filter((record) => ["upcoming", "completed"].includes(record.status?.toLowerCase()))
-      : records.filter(personalRecord);
+      ? records
+      : page === "Results & Rankings"
+        ? records
+        : records.filter(personalRecord);
   const displayRecordValue = (record, key) => {
-    if (key === "name" && page === "Results & Rankings") {
-      const linkedStudent = students.find((item) => record.studentId
-        ? item.id === record.studentId
-        : item.name?.trim().toLowerCase() === String(record.name || "").trim().toLowerCase());
-      return t(linkedStudent?.name || student?.name || "Deleted student");
-    }
-    if (key === "batch" && record.batch
-      && !batches.some((batch) => batch.name === record.batch)) return t("Deleted batch");
     if (key === "trainer" && record.trainer
       && !trainers.some((trainer) => trainer.name === record.trainer)) return t("Deleted trainer");
+    if (page === "Examinations" && key === "name") return t(record.title || record.name || "—");
+    if (page === "Examinations" && key === "date") {
+      return new Intl.DateTimeFormat(locale === "en" ? "en-IN" : locale, {
+        timeZone: "Asia/Kolkata",
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(record.scheduledAt));
+    }
+    if (page === "Examinations" && key === "duration") return `${record.durationMinutes} min`;
+    if (page === "Results & Rankings" && key === "score") return `${record.score} / ${record.total}`;
     return t(record[key] ?? "—");
   };
   const emptyMessage = page === "Timetable"
@@ -57,7 +62,7 @@ export function StudentReadOnlyPage({
     : page === "Notes"
     ? t("No published notes are available yet.")
     : page === "Examinations"
-      ? t("No upcoming or completed exams are available.")
+      ? t("No available or past exams are available.")
       : t("No results are available for your account yet.");
 
   return <div className="data-page student-readonly-page">
@@ -65,12 +70,27 @@ export function StudentReadOnlyPage({
     {page === "Examinations" && <div className="student-exam-grid">
       {visibleRecords.map((exam) => <article className="student-exam-card" key={exam.id}>
         <div className="student-exam-card-top"><StatusPill locale={locale}>{exam.status}</StatusPill><span>{exam.subject}</span></div>
-        <h2>{t(exam.name)}</h2>
-        <div className="student-exam-meta"><span><CalendarDays size={14} />{exam.date}</span><span><Clock3 size={14} />{exam.duration}</span><span><Check size={14} />{exam.questionCount || exam.questions?.length || 0} {t("questions")}</span></div>
-        {exam.status?.toLowerCase() === "upcoming" && <button className="button button-dark" type="button" onClick={() => setActiveExam(exam)} disabled={!exam.questions?.length}>{t("Start examination")}</button>}
+        <h2>{t(exam.title || exam.name)}</h2>
+        <div className="student-exam-meta">
+          <span><CalendarDays size={14} />{displayRecordValue(exam, "date")}</span>
+          <span><Clock3 size={14} />{exam.durationMinutes} {t("minutes")}</span>
+          <span><Check size={14} />{exam.questionCount || 0} {t("questions")}</span>
+        </div>
+        {exam.attempt?.score !== undefined && <p className="score-text">
+          {t("Score")}: {exam.attempt.score} / {exam.attempt.total} · {exam.attempt.percentage}%
+        </p>}
+        {exam.attachment && exam.attempt?.id && <a className="question-download-link"
+          href={getFileContentUrl(exam.attachment.id)}>{t("Download attachment")}</a>}
+        {(!exam.attempt || exam.attempt.status === "InProgress") && <button
+          className="button button-dark" type="button" onClick={() => setActiveExam(exam)}>
+          {t(exam.attempt ? "Resume examination" : "Start examination")}
+        </button>}
       </article>)}
       {visibleRecords.length === 0 && <div className="notice-empty-state"><FileText size={22} /><b>{emptyMessage}</b></div>}
-      {activeExam && <StudentExamRunner exam={activeExam} onClose={() => setActiveExam(null)} locale={locale} />}
+      {activeExam && <StudentExamRunner exam={activeExam} onClose={() => {
+        setActiveExam(null);
+        onRefresh?.();
+      }} locale={locale} />}
     </div>}
     {page !== "Examinations" &&
     <section className="panel records-panel">

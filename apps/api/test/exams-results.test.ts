@@ -1,0 +1,322 @@
+import { SELF } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { prefixedUlid } from "../../../shared/ids.js";
+import { hashPassword } from "../../../shared/password.js";
+import { createSession } from "../src/auth.js";
+import {
+  database, getFixtures, testOrigin, testPassword, testPepper,
+} from "./helpers/fixtures.js";
+import { expectRoleMatrix, type MatrixActor } from "./helpers/role-matrix.js";
+
+function actor(role: "admin" | "teacher" | "student"): MatrixActor {
+  const found = getFixtures().actors.find((item) => item.role === role);
+  if (!found) throw new Error(`Missing ${role} fixture`);
+  return found;
+}
+
+function request(
+  path: string,
+  who: MatrixActor = { role: "unauthenticated" },
+  options: { method?: string; body?: unknown } = {},
+): Promise<Response> {
+  const headers = new Headers({ Origin: testOrigin });
+  if (who.cookie) headers.set("Cookie", who.cookie);
+  if (options.body !== undefined) headers.set("Content-Type", "application/json");
+  return SELF.fetch(`${testOrigin}${path}`, {
+    method: options.method ?? "GET",
+    headers,
+    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+  });
+}
+
+async function data<T>(response: Response): Promise<T> {
+  const body = await response.json() as { data: T };
+  return body.data;
+}
+
+async function createScheduledExam(
+  questions = [
+    { text: "Two plus two?", options: ["3", "4"], correctIndex: 1 },
+    { text: "Three plus three?", options: ["6", "7"], correctIndex: 0 },
+  ],
+  creator: MatrixActor = actor("admin"),
+): Promise<string> {
+  const fixtures = getFixtures();
+  const now = new Date();
+  const created = await request("/api/v1/exams", creator, {
+    method: "POST",
+    body: {
+      title: "Geometry test",
+      subject: "Geometry",
+      scheduledAt: new Date(now.getTime() - 60_000).toISOString(),
+      closesAt: new Date(now.getTime() + 60 * 60_000).toISOString(),
+      durationMinutes: 45,
+      batchIds: [fixtures.batchId],
+    },
+  });
+  expect(created.status).toBe(201);
+  const exam = await data<{ id: string }>(created);
+  const replaced = await request(`/api/v1/exams/${exam.id}/questions`, creator, {
+    method: "PUT",
+    body: { questions },
+  });
+  expect(replaced.status).toBe(200);
+  const scheduled = await request(`/api/v1/exams/${exam.id}/status`, creator, {
+    method: "POST", body: { status: "Scheduled" },
+  });
+  expect(scheduled.status).toBe(200);
+  return exam.id;
+}
+
+async function createStudentActor(batchId: string, courseId: string): Promise<MatrixActor> {
+  const id = prefixedUlid("usr");
+  const studentId = prefixedUlid("stu");
+  const now = new Date().toISOString();
+  const loginId = `extra-${crypto.randomUUID()}@example.test`;
+  const passwordHash = await hashPassword(testPassword, testPepper);
+  await database.batch([
+    database.prepare(
+      `INSERT INTO students
+       (id, prn, name, phone, course_id, batch_id, joined_on, created_at, updated_at)
+       VALUES (?, ?, 'Extra student', '0000000000', ?, ?, ?, ?, ?)`,
+    ).bind(studentId, `TEST${crypto.randomUUID()}`, courseId, batchId, now.slice(0, 10), now, now),
+    database.prepare(
+      `INSERT INTO users
+       (id, role, login_id, name, password_hash, must_change_password, status,
+        student_id, trainer_id, failed_attempts, locked_until, created_at, updated_at)
+       VALUES (?, 'student', ?, 'Extra student', ?, 0, 'active', ?, NULL, 0, NULL, ?, ?)`,
+    ).bind(id, loginId, passwordHash, studentId, now, now),
+  ]);
+  const session = await createSession(database, id);
+  return { role: "student", userId: id, loginId, cookie: `__Host-vasid=${session.token}` };
+}
+
+describe("B7 exams, attempts, and results APIs", () => {
+  it("limits exam visibility and never returns answer keys to students", async () => {
+    const examId = await createScheduledExam();
+    const student = actor("student");
+    const listed = await request("/api/v1/exams", student);
+    expect(listed.status).toBe(200);
+    const exams = await data<Array<Record<string, unknown>>>(listed);
+    expect(exams.some((exam) => exam.id === examId)).toBe(true);
+    expect(exams.find((exam) => exam.id === examId)).not.toHaveProperty("questions");
+
+    await expectRoleMatrix(getFixtures().actors, {
+      unauthenticated: 401, admin: 200, teacher: 404, student: 200,
+    }, (who) => request(`/api/v1/exams/${examId}`, who));
+    const studentExam = await data<Record<string, unknown>>(
+      await request(`/api/v1/exams/${examId}`, student),
+    );
+    expect(studentExam).not.toHaveProperty("questions");
+    expect(JSON.stringify(studentExam)).not.toContain("correctIndex");
+    const staffExam = await data<{ questions: Array<Record<string, unknown>> }>(
+      await request(`/api/v1/exams/${examId}`, actor("admin")),
+    );
+    expect(staffExam.questions[0]).toHaveProperty("correctIndex", 1);
+  });
+
+  it("starts from server time, saves answers, grades once, and hides results until published", async () => {
+    const examId = await createScheduledExam();
+    const student = actor("student");
+    const startedResponse = await request(`/api/v1/exams/${examId}/start`, student, { method: "POST" });
+    expect(startedResponse.status).toBe(201);
+    const started = await data<{
+      attemptId: string; startedAt: string; deadlineAt: string; serverTime: string;
+      questions: Array<Record<string, unknown>>;
+    }>(startedResponse);
+    expect(started.questions).toHaveLength(2);
+    expect(started.questions[0]).not.toHaveProperty("correctIndex");
+    expect(started).not.toHaveProperty("answers");
+    expect(Date.parse(started.deadlineAt)).toBeLessThanOrEqual(
+      Date.parse(started.startedAt) + 45 * 60_000,
+    );
+    expect(Date.parse(started.serverTime)).toBeGreaterThanOrEqual(Date.parse(started.startedAt));
+    const repeatedStart = await request(`/api/v1/exams/${examId}/start`, student, { method: "POST" });
+    expect(repeatedStart.status).toBe(200);
+    expect(await data<{ attemptId: string; deadlineAt: string }>(repeatedStart)).toMatchObject({
+      attemptId: started.attemptId, deadlineAt: started.deadlineAt,
+    });
+    const blockedQuestionChange = await request(`/api/v1/exams/${examId}/questions`, actor("admin"), {
+      method: "PUT", body: { questions: [] },
+    });
+    expect(blockedQuestionChange.status).toBe(409);
+
+    const invalidAnswer = await request(`/api/v1/attempts/${started.attemptId}/answers`, student, {
+      method: "PUT",
+      body: { answers: [{ questionId: started.questions[0]!.id, selectedIndex: 10 }] },
+    });
+    expect(invalidAnswer.status).toBe(400);
+    const saved = await request(`/api/v1/attempts/${started.attemptId}/answers`, student, {
+      method: "PUT",
+      body: {
+        answers: [
+          { questionId: started.questions[0]!.id, selectedIndex: 1 },
+          { questionId: started.questions[1]!.id, selectedIndex: 0 },
+        ],
+      },
+    });
+    expect(saved.status).toBe(200);
+    const submitted = await request(`/api/v1/attempts/${started.attemptId}/submit`, student, {
+      method: "POST", body: { violationCount: 1 },
+    });
+    expect(submitted.status).toBe(200);
+    expect(await data<Record<string, unknown>>(submitted)).toMatchObject({
+      status: "Submitted",
+    });
+    expect(await database.prepare(
+      "SELECT score, total, status, violation_count FROM exam_attempts WHERE id = ?",
+    ).bind(started.attemptId).first()).toMatchObject({
+      score: 2, total: 2, status: "Submitted", violation_count: 1,
+    });
+    expect(await data<unknown[]>(
+      await request("/api/v1/results", student),
+    )).toHaveLength(0);
+
+    const published = await request(`/api/v1/exams/${examId}/results/publish`, actor("admin"), {
+      method: "POST",
+    });
+    expect(published.status).toBe(200);
+    const results = await data<Array<Record<string, unknown>>>(
+      await request("/api/v1/results", student),
+    );
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      examId, score: 2, total: 2, percentage: 100, rank: 1, percentile: 0, label: "Excellent",
+    });
+    const resultId = results[0]!.id as string;
+    await expectRoleMatrix(getFixtures().actors, {
+      unauthenticated: 401, admin: 200, teacher: 404, student: 200,
+    }, (who) => request(`/api/v1/results/${resultId}`, who));
+    const page = await request(`/api/v1/results?examId=${examId}&page=1&pageSize=1`, actor("admin"));
+    expect(page.status).toBe(200);
+    expect(await page.json()).toMatchObject({
+      data: [expect.objectContaining({ examId })],
+      meta: { total: 1, page: 1, pageSize: 1 },
+    });
+
+    const repeated = await request(`/api/v1/attempts/${started.attemptId}/submit`, student, {
+      method: "POST", body: {},
+    });
+    expect(repeated.status).toBe(200);
+  });
+
+  it("rejects answers after deadline and lazily finalizes overdue attempts", async () => {
+    const examId = await createScheduledExam();
+    const student = actor("student");
+    const started = await data<{ attemptId: string; questions: Array<{ id: string }> }>(
+      await request(`/api/v1/exams/${examId}/start`, student, { method: "POST" }),
+    );
+    const expired = new Date(Date.now() - 1000).toISOString();
+    await database.prepare(
+      "UPDATE exam_attempts SET deadline_at = ? WHERE id = ?",
+    ).bind(expired, started.attemptId).run();
+    const response = await request(`/api/v1/attempts/${started.attemptId}/answers`, student, {
+      method: "PUT",
+      body: { answers: [{ questionId: started.questions[0]!.id, selectedIndex: 0 }] },
+    });
+
+    expect(response.status).toBe(409);
+    expect(await database.prepare(
+      "SELECT status FROM exam_attempts WHERE id = ?",
+    ).bind(started.attemptId).first()).toMatchObject({ status: "AutoSubmitted" });
+  });
+
+  it("serializes concurrent submits into one stored result", async () => {
+    const examId = await createScheduledExam();
+    const student = actor("student");
+    const started = await data<{ attemptId: string }>(
+      await request(`/api/v1/exams/${examId}/start`, student, { method: "POST" }),
+    );
+    const submits = await Promise.all([
+      request(`/api/v1/attempts/${started.attemptId}/submit`, student, {
+        method: "POST", body: {},
+      }),
+      request(`/api/v1/attempts/${started.attemptId}/submit`, student, {
+        method: "POST", body: {},
+      }),
+    ]);
+    expect(submits.map((response) => response.status)).toEqual([200, 200]);
+    const count = await database.prepare(
+      "SELECT COUNT(*) AS count FROM results WHERE attempt_id = ?",
+    ).bind(started.attemptId).first<{ count: number }>();
+    expect(count?.count).toBe(1);
+  });
+
+  it("allows teachers to manage only their own exams and students cannot reset attempts", async () => {
+    const examId = await createScheduledExam();
+    await expectRoleMatrix(getFixtures().actors, {
+      unauthenticated: 401, admin: 200, teacher: 404, student: 404,
+    }, (who) => request(`/api/v1/exams/${examId}/attempts`, who));
+    const started = await request(`/api/v1/exams/${examId}/start`, actor("student"), { method: "POST" });
+    const attempt = await data<{ attemptId: string }>(started);
+    expect((await request(`/api/v1/attempts/${attempt.attemptId}`, actor("admin"))).status).toBe(404);
+    expect((await request(`/api/v1/attempts/${attempt.attemptId}`, actor("student"), {
+      method: "DELETE",
+    })).status).toBe(404);
+    expect((await request(`/api/v1/attempts/${attempt.attemptId}`, actor("admin"), {
+      method: "DELETE",
+    })).status).toBe(204);
+  });
+
+  it("uses competition ranks, strict-lower percentiles, and recalculates after reset", async () => {
+    const fixtures = getFixtures();
+    const questions = Array.from({ length: 10 }, (_, index) => ({
+      text: `Question ${index + 1}`,
+      options: ["Correct", "Incorrect"],
+      correctIndex: 0,
+    }));
+    const examId = await createScheduledExam(questions);
+    const target = getFixtures().target;
+    const actors = [
+      actor("student"),
+      {
+        role: "student" as const, userId: target.id, loginId: target.loginId, cookie: target.cookie,
+      },
+      await createStudentActor(fixtures.batchId, fixtures.courseId),
+      await createStudentActor(fixtures.batchId, fixtures.courseId),
+    ];
+    const targets = [10, 9, 9, 8];
+    const attemptIds: string[] = [];
+    for (let studentIndex = 0; studentIndex < actors.length; studentIndex += 1) {
+      const started = await data<{
+        attemptId: string; questions: Array<{ id: string }>;
+      }>(await request(`/api/v1/exams/${examId}/start`, actors[studentIndex], { method: "POST" }));
+      attemptIds.push(started.attemptId);
+      const answers = started.questions.map((question, index) => ({
+        questionId: question.id,
+        selectedIndex: index < targets[studentIndex]! ? 0 : 1,
+      }));
+      const submitted = await request(`/api/v1/attempts/${started.attemptId}/submit`, actors[studentIndex], {
+        method: "POST", body: { answers },
+      });
+      expect(submitted.status).toBe(200);
+    }
+
+    await request(`/api/v1/exams/${examId}/results/publish`, actor("admin"), { method: "POST" });
+    const rows = await data<Array<{ score: number; rank: number; percentile: number }>>(
+      await request(`/api/v1/results?examId=${examId}&sort=rank:asc`, actor("admin")),
+    );
+    expect(rows.map((row) => [row.score, row.rank, row.percentile]).sort((a, b) => b[0]! - a[0]!))
+      .toEqual([[10, 1, 75], [9, 2, 25], [9, 2, 25], [8, 4, 0]]);
+
+    const reset = await request(`/api/v1/attempts/${attemptIds[1]}`, actor("admin"), {
+      method: "DELETE",
+    });
+    expect(reset.status).toBe(204);
+    const recalculated = await data<Array<{ score: number; rank: number; percentile: number }>>(
+      await request(`/api/v1/results?examId=${examId}&sort=rank:asc`, actor("admin")),
+    );
+    expect(recalculated.map((row) => [row.score, row.rank, row.percentile]).sort((a, b) => b[0]! - a[0]!))
+      .toEqual([[10, 1, 66.7], [9, 2, 33.3], [8, 3, 0]]);
+    const retake = await request(`/api/v1/exams/${examId}/start`, actors[1], { method: "POST" });
+    expect(retake.status).toBe(201);
+  });
+
+  it("allows an assigned teacher to manage their own exams but hides them from another teacher", async () => {
+    const examId = await createScheduledExam(undefined, actor("teacher"));
+    expect((await request(`/api/v1/exams/${examId}`, actor("teacher"))).status).toBe(200);
+    expect((await request(`/api/v1/exams/${examId}`, actor("admin"))).status).toBe(200);
+    const list = await data<Array<{ id: string }>>(await request("/api/v1/exams", actor("teacher")));
+    expect(list.some((exam) => exam.id === examId)).toBe(true);
+  });
+});

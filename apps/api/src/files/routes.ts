@@ -144,6 +144,36 @@ async function fileAccessAllowed(
       : await statement.bind(file.id).first<{ id: string }>();
     return Boolean(row);
   }
+  if (file.purpose === "exam_attachment") {
+    if (user.role === "admin") {
+      const row = await database.prepare(
+        "SELECT id FROM exams WHERE attachment_file_id = ? LIMIT 1",
+      ).bind(file.id).first<{ id: string }>();
+      return Boolean(row);
+    }
+    if (user.role === "teacher") {
+      const row = await database.prepare(
+        `SELECT e.id FROM exams AS e
+         WHERE e.attachment_file_id = ? AND e.created_by = ?
+           AND NOT EXISTS (
+             SELECT 1 FROM exam_batches AS eb
+             INNER JOIN batches AS b ON b.id = eb.batch_id
+             WHERE eb.exam_id = e.id AND b.trainer_id != ?
+           )
+         LIMIT 1`,
+      ).bind(file.id, user.id, user.trainerId ?? "").first<{ id: string }>();
+      return Boolean(row);
+    }
+    if (!user.studentId) return false;
+    const row = await database.prepare(
+      `SELECT a.id FROM exams AS e
+       INNER JOIN exam_attempts AS a ON a.exam_id = e.id
+       WHERE e.attachment_file_id = ? AND a.student_id = ?
+         AND a.status IN ('InProgress', 'Submitted', 'AutoSubmitted')
+       LIMIT 1`,
+    ).bind(file.id, user.studentId).first<{ id: string }>();
+    return Boolean(row);
+  }
   if (file.purpose === "student_photo") {
     const scope = user.role === "admin"
       ? "1 = 1"

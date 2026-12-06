@@ -5,8 +5,6 @@ import { getStudentFeeAmountsForUser, getPaymentsForUser } from "../../fees/inde
 import { getGroundLogsForUser, getGroundTargetsForUser } from "../../ground-management/index.js";
 import { getNoticesForUser } from "../../notices/index.js";
 import { getNotesForUser } from "../../notes/index.js";
-import { getExaminationsForUser } from "../../examinations/index.js";
-import { getResultsForUser } from "../../results/index.js";
 import { getStudentsForUser } from "../../students/index.js";
 import { getTimetablesForUser } from "../../timetable/index.js";
 import { getTrainersForUser } from "../../trainers/index.js";
@@ -25,7 +23,7 @@ export async function getDashboardData(user) {
   }
   const [
     admissions, attendance, batches, groundLogs, groundTargets,
-    notices, notes, examinations, payments, profile, results, students,
+    notices, notes, payments, profile, students,
     studentFees, timetable, trainers,
   ] = await Promise.all([
     getAdmissionsForUser(user),
@@ -35,10 +33,8 @@ export async function getDashboardData(user) {
     getGroundTargetsForUser(user),
     getNoticesForUser(user),
     getNotesForUser(user),
-    getExaminationsForUser(user),
     getPaymentsForUser(user),
     getAcademyProfilesForUser(user),
-    getResultsForUser(user),
     getStudentsForUser(user),
     getStudentFeeAmountsForUser(user),
     getTimetablesForUser(user),
@@ -51,7 +47,7 @@ export async function getDashboardData(user) {
   }));
   return dashboardMapper.fromStored({
     admissions, attendance, batches, feeQrCode: "", groundLogs, groundTargets,
-    notices, notes, examinations, payments, profile, results, students,
+    notices, notes, examinations: [], payments, profile, results: [], students,
     studentFees, timetable, trainers,
     adminDashboard: { ...dashboardMockData, recentCheckins },
   });

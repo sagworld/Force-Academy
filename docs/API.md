@@ -11,7 +11,7 @@ Base URL: `/api/v1`. Requests that change data must include the exact configured
 - Resource list filters are limited to the supported fields described below. `includeArchived=true` is admin-only. Archived records are omitted by default.
 - Request bodies reject unknown fields, trim strings, and enforce field length limits. `PUT` accepts a non-empty partial object.
 - IDs are server-generated prefixed ULIDs. Timestamps are UTC ISO strings.
-- All seven resources require a signed-in user to read. Only admins may create, update, delete, restore, or reset linked passwords.
+- Resource access follows the role scopes documented below. Out-of-scope detail reads return 404 rather than revealing a record.
 
 ## Authentication and academy profile
 
@@ -234,6 +234,36 @@ Example timetable entry:
 ```
 
 Scheduled entries cannot overlap another scheduled entry on the same day when sharing a batch or trainer. Admins may explicitly bypass this check with `?force=true`; cancelled entries do not participate in overlap checks.
+
+## Examinations, attempts, and results
+
+Migration `0008_exams_results.sql` adds the exam, batch assignment, question, attempt, answer, and result tables. All timestamps are UTC ISO strings. The exam editor accepts and displays schedule values in India Standard Time and converts them to UTC in its mapper.
+
+| Method and path | Access | Notes |
+| --- | --- | --- |
+| `GET /exams` | Admin, teacher, student | Paginated; filters `search`, `subject`, `status`; allowlisted sort fields are `title`, `subject`, `scheduledAt`, `durationMinutes`, `status`, and `createdAt`. Admins see all active exams. Teachers see exams they created whose batches are assigned to them. Students see Scheduled exams currently open for their batch and exams they have attempted. Student DTOs never include questions or correct answers. |
+| `GET /exams/:id` | Admin, owning teacher, eligible student | Admin and owner teacher receive the full exam and `correctIndex`; students receive no question data. Out-of-scope or archived exams return 404. |
+| `POST /exams` | Admin, teacher | Creates a Draft. Requires `title`, `subject`, `scheduledAt`, and `durationMinutes`; optional values are `description`, `closesAt`, `batchIds`, and `attachmentFileId`. Every teacher-selected batch must be assigned to that teacher. |
+| `PUT /exams/:id` | Admin, owning teacher | Non-empty partial update of exam fields, batch assignments, or attachment. |
+| `PUT /exams/:id/questions` | Admin, owning teacher | Replaces the complete question list. At most 100 questions; text is at most 1,000 characters, and each question has 2–6 options of at most 300 characters. Returns 409 once an attempt exists. |
+| `POST /exams/:id/status` | Admin, owning teacher | `{ "status": "Draft" \| "Scheduled" \| "Closed" }`. Scheduling requires at least one question and one batch. |
+| `DELETE /exams/:id` | Admin | Archives the exam; it does not delete attempts or results. |
+| `POST /exams/:id/start` | Owning student in an assigned batch | Requires an open Scheduled exam. Server sets `startedAt` and `deadlineAt = min(start + duration, closesAt)`. A new attempt returns 201; a repeated start for an InProgress attempt returns 200 with the same deadline. A previously submitted attempt returns 409. Questions contain only `id`, `position`, `text`, and `options`. |
+| `PUT /attempts/:id/answers` | Attempt owner | `{ "answers": [{ "questionId": "...", "selectedIndex": 0 }] }`; validates exam membership and option bounds, then saves all supplied answers in one `json_each` upsert. After deadline, finalizes as AutoSubmitted and returns 409. |
+| `POST /attempts/:id/submit` | Attempt owner | Optional final `answers` and advisory `violationCount`. Saves supplied answers and grades once. Repeated submits return the stored outcome. A submit at or after the deadline is AutoSubmitted. |
+| `GET /attempts/:id` | Attempt owner | Returns status and safe question/options data with the learner’s saved selections. Published score details are included only after publication. Never returns correct answers. Expired attempts are lazily finalized before the response. |
+| `GET /exams/:id/attempts` | Admin, owning teacher | Paginated roster with attempt status, score, and violation count. |
+| `DELETE /attempts/:id` | Admin | Resets an attempt and its answers/result so the student can retake. Rankings are recomputed. |
+| `GET /results` | Admin, teacher, student | Paginated; filters `examId`, `batchId`, and `studentId`; allowlisted sort fields are `studentName`, `prn`, `examTitle`, `batchName`, `score`, `percentage`, `rank`, `percentile`, and `publishedAt`. Teachers see their exams’ results; students see their own published results only. |
+| `GET /results/:id` | Admin, owning teacher, result owner | Same result scope as the collection endpoint. |
+| `POST /exams/:id/results/publish` | Admin, owning teacher | Publishes all current results. Results created later remain unpublished until this endpoint is called again. |
+| `POST /exams/:id/results/unpublish` | Admin, owning teacher | Hides all exam results from students. |
+
+`durationMinutes` is an integer from 1 to 600. `status` is `Draft`, `Scheduled`, or `Closed`. Questions use zero-based `correctIndex`; answers use zero-based `selectedIndex`. Every question is worth one mark. Scores are computed in SQL from saved answers. Competition rank uses `RANK()` over descending score; percentile is `ROUND(100 * count(strictly lower scores) / result count, 1)`. Percentage is rounded to one decimal. Labels use `academy_profile.settings.resultThresholds.excellent` and `.good`, falling back to 85 and 60.
+
+The daily scheduled handler finalizes at most 200 overdue InProgress attempts per run. Violation counts are advisory and do not affect grading. `exam_attachment` downloads use the private file route; students may download only after starting an attempt, while it remains InProgress or after submission. Exam attachments must be uploaded with purpose `exam_attachment`; attaching an uploader-owned pending file activates it.
+
+Exam audit actions are `exam_created`, `updated`, `archived`, `status_changed`, `questions_replaced`, `attempt_started`, `attempt_submitted`, `attempt_reset`, `results_published`, and `results_unpublished`. Audit details contain IDs, counts, or status only; they never contain question text, answers, or personal data.
 
 ## Read scopes and deletion
 

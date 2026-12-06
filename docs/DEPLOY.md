@@ -70,7 +70,7 @@ The bootstrap command prints its generated temporary password once. `npm run dev
 
 3. Copy the D1 ID returned by the create command into `env.production.d1_databases[0].database_id` in `apps/api/wrangler.jsonc`, replacing `REPLACE_AFTER_CREATE`. Never put the production ID in the unused staging block.
 
-4. Apply all pending production migrations (including `0001_counters.sql`, `0002_auth_profile.sql`, `0003_master_data.sql`, `0004_admissions.sql`, `0005_attendance.sql`, `0006_fees_payments.sql`, and `0007_files_notes.sql`):
+4. Apply all pending production migrations (including `0001_counters.sql`, `0002_auth_profile.sql`, `0003_master_data.sql`, `0004_admissions.sql`, `0005_attendance.sql`, `0006_fees_payments.sql`, `0007_files_notes.sql`, and `0008_exams_results.sql`):
 
    ```sh
    npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api/wrangler.jsonc --env production
@@ -129,6 +129,16 @@ npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api
 ```
 
 Migration `0007_files_notes.sql` adds file metadata and notes. Before relying on uploads, verify in the Cloudflare dashboard that `veer-academy-files-prod` remains private, with public access disabled and no `r2.dev` URL or public custom domain.
+
+## B7 exams, attempts, and results migration
+
+After reviewing `0008_exams_results.sql`, apply pending production migrations yourself with this pinned command. It targets only `veer-academy-db-prod` using the production config/environment. Do not run this command from the assistant:
+
+```sh
+npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api/wrangler.jsonc --env production
+```
+
+Migration `0008_exams_results.sql` adds exam schedules and batch assignments, question sets, unique student attempts, saved answers, and publishable results with indexes and foreign keys. Do not apply it to staging.
 
 ## Production admin bootstrap
 
