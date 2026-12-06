@@ -235,6 +235,38 @@ Example timetable entry:
 
 Scheduled entries cannot overlap another scheduled entry on the same day when sharing a batch or trainer. Admins may explicitly bypass this check with `?force=true`; cancelled entries do not participate in overlap checks.
 
+## Ground management
+
+Migration `0009_ground_management.sql` adds ground logs and a singleton row of configurable performance targets. Logs retain the student's batch at save time and are unique by `(student_id, date)`. `runs`, `shotPut`, and `other` are JSON arrays; the API validates each activity and returns decoded arrays with a server-computed `analysis`.
+
+| Method and path | Access | Notes |
+| --- | --- | --- |
+| `GET /ground/logs` | Signed in | Paginated; filters: `date`, `from`, `to`, `batchId`, `studentId`; allowlisted sort fields: `date`, `studentName`, `batchName`, `createdAt`, `updatedAt`. Admins see all logs, teachers see assigned batches, students see only their own. Out-of-scope detail/filter reads return 404. Each row includes student and batch names and `analysis`. |
+| `GET /ground/logs/:id` | Signed in | Same role scope as the collection; out-of-scope logs return 404. |
+| `PUT /ground/logs` | Admin, assigned teacher | `{ studentId, date, runs, shotPut, other, notes }`; upserts by student/date and snapshots the student's current batch. Student must be active. Admins may write any non-future date; teachers may write from seven days ago through today. Students cannot write. |
+| `DELETE /ground/logs/:id` | Admin | Permanently deletes one log; out-of-scope or missing IDs return 404. |
+| `GET /ground/logs/compare?batchId=...&date=YYYY-MM-DD` | Admin, assigned teacher | Returns the active batch roster, each student's log and analysis, or `"No submission"`. Inaccessible batches return 404. |
+| `GET /ground/targets` | Signed in | Returns the configured targets; students may read them. |
+| `PUT /ground/targets` | Admin, teacher | Sets `run100mMaxSeconds`, `run1600mMaxSeconds`, and `shotPutMinMeters`; each value is `null` or positive. Students cannot update targets. |
+
+Validation limits: at most 20 runs (integer distance 1–10,000 m, positive time up to 36,000 seconds), 20 shot-put throws (positive distance up to 100 m), 10 other activities (name up to 80 characters, details up to 500), and 1,000 note characters. Dates are `YYYY-MM-DD` in the configured time zone; future dates are rejected. Admins may edit historical dates; teachers are limited to the seven-day window.
+
+Run averages, best (lowest time), and worst (highest time), and shot-put averages, best (highest distance), and worst (lowest distance) are calculated by the shared analysis function. A configured target takes precedence; otherwise, the baseline is the average of each submitting student's metric average in the same batch/date. Missed run-time targets and peer averages, and missed shot-put distance baselines, are labeled `Below standard` or `Below average`, respectively; other submissions are `On track`. A roster student without a log is `No submission`. Peer baselines are loaded with two aggregate queries.
+
+Successful log saves, log deletes, and target updates append `ground_log_saved`, `ground_log_deleted`, and `ground_targets_updated` audit events. Log-save/delete details include only batch ID and date; target-update details contain no personal data.
+
+## Dashboard
+
+`GET /dashboard` is available to any signed-in user and returns only the fields for that user's role. Aggregations run as batched D1 statements (7 for admin, 5 for teacher, 6 for student), below the 12-query limit.
+
+| Role | Returned fields |
+| --- | --- |
+| Admin | `activeStudents`, `activeTrainers`, `inProgressBatches`, `todayAttendance` (Present/Late count, marked count, absent count, rate), `feesCollectedThisMonthPaise`, `totalOutstandingPaise`, `newAdmissions`, `upcomingExams` (next seven days), and `attendanceTrend` (seven days; rate is `null` when no rows are marked). |
+| Teacher | `assignedBatches`, `studentCount`, `todayTimetable`, `recentAbsences` (last seven days, at most 10), and `upcomingExams` created by that teacher. |
+| Student | `attendance` (own Present/Late rate), `trainingSessions` (own ground-log count), `fees` (fee status and balance), `latestPublishedResult`, `nextTimetableEntries`, and `upcomingExams` for the student's batch. |
+
+All dates and attendance-day boundaries use the configured time zone. Fee totals include only Paid payments. Dashboard response fields are computed by the API; clients do not compose data from other feature APIs.
+
 ## Examinations, attempts, and results
 
 Migration `0008_exams_results.sql` adds the exam, batch assignment, question, attempt, answer, and result tables. All timestamps are UTC ISO strings. The exam editor accepts and displays schedule values in India Standard Time and converts them to UTC in its mapper.

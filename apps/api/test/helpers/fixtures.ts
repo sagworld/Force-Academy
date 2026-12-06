@@ -61,6 +61,10 @@ export async function resetDatabaseAndCreateUsers(): Promise<{
     database.prepare("DELETE FROM exam_batches"),
     database.prepare("DELETE FROM exams"),
     database.prepare("DELETE FROM attendance"),
+    database.prepare("DELETE FROM ground_logs"),
+    database.prepare(
+      "UPDATE ground_targets SET run100m_max_s = NULL, run1600m_max_s = NULL, shot_put_min_m = NULL, updated_by = NULL, updated_at = NULL WHERE id = 1",
+    ),
     database.prepare("DELETE FROM payments"),
     database.prepare("DELETE FROM admissions"),
     database.prepare("DELETE FROM fee_plans"),

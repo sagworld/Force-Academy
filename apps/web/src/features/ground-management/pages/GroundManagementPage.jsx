@@ -40,6 +40,7 @@ export default function GroundManagementPage() {
   async function saveEntry(entry) {
     try {
       await saveGroundLog(entry);
+      await groundState.refresh();
       setToast("Daily training log saved.");
     } catch (error) {
       console.error("Could not save the daily training log.", error);
@@ -50,6 +51,7 @@ export default function GroundManagementPage() {
   async function saveTargets(nextTargets) {
     try {
       await saveGroundTargets(nextTargets);
+      await groundState.refresh();
       setToast("Performance standards saved.");
     } catch (error) {
       console.error("Could not save performance standards.", error);

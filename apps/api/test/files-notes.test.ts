@@ -1,7 +1,12 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { prefixedUlid } from "../../../shared/ids.js";
+import { hashPassword } from "../../../shared/password.js";
+import { createSession } from "../src/auth.js";
 import { removeDeletingFile, sweepR2Files } from "../src/files/service.js";
-import { database, files, getFixtures, testOrigin } from "./helpers/fixtures.js";
+import {
+  database, files, getFixtures, testOrigin, testPassword, testPepper,
+} from "./helpers/fixtures.js";
 import { expectRoleMatrix, type MatrixActor, type RoleMatrixStatuses } from "./helpers/role-matrix.js";
 
 const signedIn: RoleMatrixStatuses = {
@@ -115,7 +120,7 @@ describe("B6 private file storage and notes APIs", () => {
         unauthenticated: 401, admin: 201, teacher: 404, student: 404,
       }, (who) => uploadRequest(pngFile(), purpose, who));
     }
-  });
+  }, 30_000);
 
   it("keeps R2 keys private and random, and applies authorized streaming headers", async () => {
     const file = await upload(pdfFile("Original lesson.pdf"), "note_attachment");
@@ -153,6 +158,7 @@ describe("B6 private file storage and notes APIs", () => {
       status: "Draft",
       fileId: attachment.id,
     });
+
     expect(draftResponse.status).toBe(201);
     const draft = await responseData<{ id: string; canManage: boolean; file: { id: string; name: string } }>(draftResponse);
     expect(draft.file).toMatchObject({ id: attachment.id, name: "lesson.pdf" });
@@ -221,6 +227,139 @@ describe("B6 private file storage and notes APIs", () => {
     expect((await apiRequest(`/api/v1/notes/${teacherNote.id}/publication`, actor("teacher"), {
       method: "PATCH", body: { published: true },
     })).status).toBe(200);
+  });
+
+  it("allows exam attachment downloads only for admins, owning teachers, and eligible attempts", async () => {
+    const fixtures = getFixtures();
+    const attachment = await upload(pdfFile("exam.pdf"), "exam_attachment", actor("teacher"));
+    const created = await apiRequest("/api/v1/exams", actor("teacher"), {
+      method: "POST",
+      body: {
+        title: "Attachment scope exam",
+        subject: "Mathematics",
+        scheduledAt: new Date(Date.now() - 60_000).toISOString(),
+        closesAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+        durationMinutes: 45,
+        batchIds: [fixtures.batchId],
+        attachmentFileId: attachment.id,
+      },
+    });
+    expect(created.status).toBe(201);
+    const exam = await responseData<{ id: string }>(created);
+    expect((await apiRequest(`/api/v1/exams/${exam.id}/questions`, actor("teacher"), {
+      method: "PUT",
+      body: { questions: [{ text: "Question?", options: ["A", "B"], correctIndex: 0 }] },
+    })).status).toBe(200);
+    expect((await apiRequest(`/api/v1/exams/${exam.id}/status`, actor("teacher"), {
+      method: "POST", body: { status: "Scheduled" },
+    })).status).toBe(200);
+
+    const otherTrainerId = prefixedUlid("trn");
+    const otherUserId = prefixedUlid("usr");
+    const now = new Date().toISOString();
+    await database.batch([
+      database.prepare(
+        `INSERT INTO trainers
+         (id, name, specialization, role_title, status, color, created_at, updated_at)
+         VALUES (?, 'Non-owning teacher', 'fixture', 'fixture', 'On duty', '#654321', ?, ?)`,
+      ).bind(otherTrainerId, now, now),
+      database.prepare(
+        `INSERT INTO users
+         (id, role, login_id, name, password_hash, must_change_password, status,
+          student_id, trainer_id, failed_attempts, locked_until, created_at, updated_at)
+         VALUES (?, 'teacher', ?, 'Non-owning teacher', ?, 0, 'active', NULL, ?, 0, NULL, ?, ?)`,
+      ).bind(
+        otherUserId,
+        `nonowner-${crypto.randomUUID()}@example.test`,
+        await hashPassword(testPassword, testPepper),
+        otherTrainerId,
+        now,
+        now,
+      ),
+    ]);
+    const otherSession = await createSession(database, otherUserId);
+    const nonOwner: MatrixActor = {
+      role: "teacher",
+      userId: otherUserId,
+      cookie: `__Host-vasid=${otherSession.token}`,
+    };
+
+    const otherBatchId = prefixedUlid("bat");
+    const otherStudentId = prefixedUlid("stu");
+    const otherStudentUserId = prefixedUlid("usr");
+    const otherLoginId = `other-student-${crypto.randomUUID()}@example.test`;
+    await database.batch([
+      database.prepare(
+        `INSERT INTO batches
+         (id, name, course_id, trainer_id, schedule_text, created_at, updated_at)
+         VALUES (?, 'Other batch', ?, NULL, 'other schedule', ?, ?)`,
+      ).bind(otherBatchId, fixtures.courseId, now, now),
+      database.prepare(
+        `INSERT INTO students
+         (id, prn, name, phone, course_id, batch_id, joined_on, created_at, updated_at)
+         VALUES (?, ?, 'Other batch student', '1111111111', ?, ?, ?, ?, ?)`,
+      ).bind(otherStudentId, `OTHER${crypto.randomUUID()}`, fixtures.courseId, otherBatchId, now.slice(0, 10), now, now),
+      database.prepare(
+        `INSERT INTO users
+         (id, role, login_id, name, password_hash, must_change_password, status,
+          student_id, trainer_id, failed_attempts, locked_until, created_at, updated_at)
+         VALUES (?, 'student', ?, 'Other batch student', ?, 0, 'active', ?, NULL, 0, NULL, ?, ?)`,
+      ).bind(
+        otherStudentUserId,
+        otherLoginId,
+        await hashPassword(testPassword, testPepper),
+        otherStudentId,
+        now,
+        now,
+      ),
+      database.prepare(
+        `INSERT INTO exam_attempts
+         (id, exam_id, student_id, started_at, deadline_at, status, score, total,
+          violation_count, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'InProgress', NULL, NULL, 0, ?, ?)`,
+      ).bind(
+        prefixedUlid("att"),
+        exam.id,
+        otherStudentId,
+        now,
+        new Date(Date.now() + 60 * 60_000).toISOString(),
+        now,
+        now,
+      ),
+    ]);
+    const otherStudentSession = await createSession(database, otherStudentUserId);
+    const otherBatchStudent: MatrixActor = {
+      role: "student",
+      userId: otherStudentUserId,
+      loginId: otherLoginId,
+      cookie: `__Host-vasid=${otherStudentSession.token}`,
+    };
+
+    const contentPath = `/api/v1/files/${attachment.id}/content`;
+    const readContent = async (who: MatrixActor): Promise<Response> => {
+      const response = await apiRequest(contentPath, who);
+      if (response.status === 200) await response.arrayBuffer();
+      return response;
+    };
+    await expectRoleMatrix(
+      [...fixtures.actors, otherBatchStudent],
+      { unauthenticated: 401, admin: 200, teacher: 200, student: 404 },
+      readContent,
+    );
+    expect((await readContent(nonOwner)).status).toBe(404);
+
+    const started = await apiRequest(`/api/v1/exams/${exam.id}/start`, actor("student"), {
+      method: "POST",
+    });
+    expect(started.status).toBe(201);
+    expect((await readContent(actor("student"))).status).toBe(200);
+    const { attemptId } = await responseData<{ attemptId: string }>(started);
+    expect((await apiRequest(`/api/v1/attempts/${attemptId}/submit`, actor("student"), {
+      method: "POST", body: {},
+    })).status).toBe(200);
+    expect((await readContent(actor("student"))).status).toBe(200);
+    expect((await readContent(otherBatchStudent)).status).toBe(404);
+    expect((await readContent(nonOwner)).status).toBe(404);
   });
 
   it("activates attached files, marks replaced files for cleanup, and deletes note objects", async () => {

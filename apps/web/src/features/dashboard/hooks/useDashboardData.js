@@ -1,21 +1,15 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { dashboardService } from "../services/dashboardService.js";
+import { useCallback, useEffect, useState } from "react";
+import { getDashboardData } from "../services/dashboardService.js";
 
 export default function useDashboardData(user) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const snapshot = useSyncExternalStore(
-    dashboardService.subscribe,
-    dashboardService.getSnapshot,
-    dashboardService.getSnapshot,
-  );
-
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      setData(await dashboardService.getDashboardData(user));
+      setData(await getDashboardData(user));
     } catch (caughtError) {
       setError(caughtError);
     } finally {
@@ -25,7 +19,7 @@ export default function useDashboardData(user) {
 
   useEffect(() => {
     refresh();
-  }, [refresh, snapshot]);
+  }, [refresh]);
 
   return { data, loading, error, refresh };
 }

@@ -1,72 +1,72 @@
-import { createCollectionService } from "../../../shared/storage/collectionStore.js";
-import {
-  getDataSnapshot, readData, subscribeToData, updateStoredData,
-} from "../../../shared/storage/index.js";
 import { apiClient } from "../../../services/apiClient.js";
-import { groundMapper } from "../mappers/groundMapper.js";
-import { mockDelay } from "../../../shared/utils/mockDelay.js";
+import { groundLogMapper, groundTargetsMapper } from "../mappers/groundMapper.js";
 
-export const USE_MOCK = true;
+export const USE_MOCK = false;
 
-function selectGroundLogsForUser(user, data) {
-  const entries = (data.groundLogs || []).map(groundMapper.fromStored);
-  return ["admin", "teacher", "student"].includes(user?.role) ? entries : [];
+async function getGroundLogsForUser(user, filters = {}) {
+  if (!user) return [];
+  const entries = [];
+  let page = 1;
+  let total = Infinity;
+  const search = new URLSearchParams(filters);
+  while (entries.length < total) {
+    search.set("page", String(page));
+    search.set("pageSize", "100");
+    const response = await apiClient.get(`ground/logs?${search}`);
+    const records = response?.data;
+    if (!Array.isArray(records)) throw new Error("Ground logs response did not contain a data array.");
+    entries.push(...records.map(groundLogMapper.fromApi));
+    total = Number(response?.meta?.total ?? entries.length);
+    if (records.length === 0) break;
+    page += 1;
+  }
+  return entries;
 }
 
-const groundLogCollection = createCollectionService("groundLogs", selectGroundLogsForUser, {
-  mapper: groundMapper,
-  useMock: USE_MOCK,
-  endpoint: "ground-management/logs",
-});
-
-export async function getGroundLogs(user) {
-  return groundLogCollection.getAll(user);
+async function getGroundTargetsForUser(user) {
+  if (!user) return {};
+  const response = await apiClient.get("ground/targets");
+  return groundTargetsMapper.fromApi(response?.data ?? response);
 }
 
-export async function getGroundLogsForUser(user) {
-  return groundLogCollection.getForUser(user);
+async function saveGroundLog(entry) {
+  const response = await apiClient.put("ground/logs", groundLogMapper.toApi(entry));
+  return groundLogMapper.fromApi(response?.data ?? response);
 }
 
-export async function saveGroundLog(entry) {
-  if (!USE_MOCK) return apiClient.post("ground-management/logs", entry);
-  await mockDelay();
-  const storedEntry = groundMapper.toStored(entry);
-  updateStoredData((data) => ({
-    ...data,
-    groundLogs: [
-      storedEntry,
-      ...(data.groundLogs || []).filter((item) => item.studentId !== storedEntry.studentId || item.date !== storedEntry.date),
-    ],
+async function saveGroundTargets(targets) {
+  const response = await apiClient.put("ground/targets", groundTargetsMapper.toApi(targets));
+  return groundTargetsMapper.fromApi(response?.data ?? response);
+}
+
+async function getGroundComparison(batchId, date) {
+  const response = await apiClient.get(
+    `ground/logs/compare?batchId=${encodeURIComponent(batchId)}&date=${encodeURIComponent(date)}`,
+  );
+  const records = response?.data;
+  if (!Array.isArray(records)) throw new Error("Ground comparison response did not contain a data array.");
+  return records.map((record) => ({
+    ...record,
+    log: record.log ? groundLogMapper.fromApi(record.log) : null,
   }));
-  return groundMapper.fromStored(storedEntry);
-}
-
-export async function getGroundTargets(user) {
-  return getGroundTargetsForUser(user);
-}
-
-export async function getGroundTargetsForUser(user) {
-  if (!["admin", "teacher", "student"].includes(user?.role)) return {};
-  if (!USE_MOCK) return apiClient.get("ground-management/targets");
-  await mockDelay();
-  return readData().groundTargets || {};
-}
-
-export async function saveGroundTargets(targets) {
-  if (!USE_MOCK) return apiClient.put("ground-management/targets", targets);
-  await mockDelay();
-  updateStoredData((data) => ({ ...data, groundTargets: targets }));
-  return targets;
 }
 
 export const groundLogService = {
-  ...groundLogCollection,
-  getGroundLogs,
+  getGroundLogs: getGroundLogsForUser,
   getGroundLogsForUser,
-  getGroundTargets,
+  getGroundTargets: getGroundTargetsForUser,
   getGroundTargetsForUser,
+  getGroundComparison,
   saveGroundLog,
   saveGroundTargets,
-  subscribe: subscribeToData,
-  getSnapshot: getDataSnapshot,
+};
+
+export {
+  getGroundLogsForUser as getGroundLogs,
+  getGroundLogsForUser,
+  getGroundTargetsForUser as getGroundTargets,
+  getGroundTargetsForUser,
+  getGroundComparison,
+  saveGroundLog,
+  saveGroundTargets,
 };

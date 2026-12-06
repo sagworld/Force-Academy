@@ -168,6 +168,8 @@ async function fileAccessAllowed(
     const row = await database.prepare(
       `SELECT a.id FROM exams AS e
        INNER JOIN exam_attempts AS a ON a.exam_id = e.id
+       INNER JOIN exam_batches AS eb ON eb.exam_id = e.id
+       INNER JOIN students AS s ON s.id = a.student_id AND s.batch_id = eb.batch_id
        WHERE e.attachment_file_id = ? AND a.student_id = ?
          AND a.status IN ('InProgress', 'Submitted', 'AutoSubmitted')
        LIMIT 1`,

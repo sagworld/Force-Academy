@@ -6,38 +6,43 @@ import { translate } from "../../../shared/i18n/index.js";
 import { Avatar, StatusPill } from "../../../shared/components/ui/index.js";
 import { getAttendanceForStudent, getAttendanceSummary } from "../../attendance/index.js";
 import { getFeeSummary, getPayments } from "../../fees/index.js";
+import { getGroundLogs } from "../../ground-management/index.js";
 import { formatFeeAmount, displayPaymentDate } from "../../../shared/utils/fees.js";
 
-export function StudentOverviewModal({ student, data, user, onClose, locale }) {
+export function StudentOverviewModal({ student, user, onClose, locale }) {
   const t = (value) => translate(locale, value);
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [attendanceSummary, setAttendanceSummary] = useState(null);
   const [feeSummary, setFeeSummary] = useState(null);
   const [paymentRecords, setPaymentRecords] = useState([]);
+  const [groundRecords, setGroundRecords] = useState([]);
   const [attendanceError, setAttendanceError] = useState("");
-  const groundRecord = (data.groundLogs || []).find((record) => record.studentId === student.id);
+  const groundRecord = groundRecords[0];
   const presentCount = Number(attendanceSummary?.present ?? 0) + Number(attendanceSummary?.late ?? 0);
 
   useEffect(() => {
     let active = true;
     setAttendanceRecords([]);
     setAttendanceSummary(null);
+    setGroundRecords([]);
     setAttendanceError("");
     Promise.all([
       getAttendanceForStudent(student.id, { page: 1, pageSize: 5, sort: "date:desc" }),
       getAttendanceSummary({ studentId: student.id }),
       getFeeSummary(student.id),
       getPayments(user, { studentId: student.id, page: 1, pageSize: 5, sort: "paidOn:desc" }),
-    ]).then(([records, summary, fees, payments]) => {
+      getGroundLogs(user, { studentId: student.id, sort: "date:desc" }),
+    ]).then(([records, summary, fees, payments, groundLogs]) => {
       if (active) {
         setAttendanceRecords(records);
         setAttendanceSummary(summary);
         setFeeSummary(fees);
         setPaymentRecords(payments.data);
+        setGroundRecords(groundLogs);
       }
     }).catch((error) => {
-      console.error("Could not load student attendance details.", error);
-      if (active) setAttendanceError(t("Could not load attendance details."));
+      console.error("Could not load student overview details.", error);
+      if (active) setAttendanceError(t("Could not load student details."));
     });
     return () => { active = false; };
   }, [student.id, user, locale]);

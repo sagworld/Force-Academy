@@ -4,6 +4,9 @@ import {
 } from "./index.js";
 import { mockDelay } from "../utils/mockDelay.js";
 
+const noOpSubscribe = () => () => {};
+const emptySnapshot = () => null;
+
 function recordMatchesSearch(record, search) {
   const query = String(search || "").trim().toLowerCase();
   if (!query) return true;
@@ -218,7 +221,7 @@ export function createCollectionService(collectionName, selectForUser, {
     remove,
     restore,
     resetPassword,
-    subscribe: subscribeToData,
-    getSnapshot: getDataSnapshot,
+    subscribe: useMock ? subscribeToData : noOpSubscribe,
+    getSnapshot: useMock ? getDataSnapshot : emptySnapshot,
   };
 }

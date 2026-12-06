@@ -13,6 +13,8 @@ import { sessionMiddleware } from "./auth.js";
 import { errorResponse, handleApiError } from "./errors.js";
 import { registerMasterDataRoutes } from "./master-data/routes.js";
 import { registerResultRoutes } from "./results/routes.js";
+import { registerGroundRoutes } from "./ground/routes.js";
+import { registerDashboardRoutes } from "./dashboard/routes.js";
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -112,6 +114,8 @@ export function createApp(includeTestRoutes = false) {
   registerNoteRoutes(app);
   registerExamRoutes(app);
   registerResultRoutes(app);
+  registerGroundRoutes(app);
+  registerDashboardRoutes(app);
 
   app.notFound((context) => {
     const pathname = new URL(context.req.url).pathname;

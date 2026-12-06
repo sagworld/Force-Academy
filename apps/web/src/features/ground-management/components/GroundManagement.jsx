@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
-import { CalendarDays, Check, Search, Settings2, Target, Timer } from "lucide-react";
+import { CalendarDays, Search, Settings2, Target, Timer } from "lucide-react";
 
 
 import { translate } from "../../../shared/i18n/index.js";
-import { localDateKey, createEmptyGroundForm, normalizeGroundEntry } from "../../../shared/utils/index.js";
+import { localDateKey, normalizeGroundEntry } from "../../../shared/utils/index.js";
 
 import { Avatar } from "../../../shared/components/ui/index.js";
-import { GroundActivityTabs } from "./GroundActivityTabs.jsx";
 import { AdminGroundEntryModal } from "./AdminGroundEntryModal.jsx";
+import { getGroundComparison } from "../services/groundLogService.js";
 
 export function GroundManagement({ user, students, batches = [], entries, targets, search, setSearch, onSaveEntry, onSaveTargets, locale }) {
   const t = (value) => translate(locale, value);
@@ -17,10 +17,10 @@ export function GroundManagement({ user, students, batches = [], entries, target
   const ownStudent = students.find((student) => student.id === user.studentId);
   const ownStudentId = ownStudent?.id || user.studentId;
   const [selectedDate, setSelectedDate] = useState(today);
-  const [form, setForm] = useState(createEmptyGroundForm);
-  const [formError, setFormError] = useState("");
   const [adminEditing, setAdminEditing] = useState(null);
   const [activeReportTab, setActiveReportTab] = useState("100");
+  const [comparisonRows, setComparisonRows] = useState([]);
+  const [comparisonError, setComparisonError] = useState("");
   const [standardForm, setStandardForm] = useState({
     run100mMaxSeconds: targets?.run100mMaxSeconds ?? "",
     run1600mMaxSeconds: targets?.run1600mMaxSeconds ?? "",
@@ -29,9 +29,20 @@ export function GroundManagement({ user, students, batches = [], entries, target
   const ownEntry = entries.find((entry) => entry.studentId === ownStudentId && entry.date === selectedDate);
 
   useEffect(() => {
-    setForm(ownEntry ? normalizeGroundEntry(ownEntry) : createEmptyGroundForm());
-    setFormError("");
-  }, [ownEntry, selectedDate]);
+    if (isStudent) return undefined;
+    let active = true;
+    setComparisonError("");
+    setComparisonRows([]);
+    Promise.all(batches.map((batch) => getGroundComparison(batch.id, selectedDate)))
+      .then((results) => {
+        if (active) setComparisonRows(results.flat());
+      })
+      .catch((error) => {
+        console.error("Could not load ground comparison roster.", error);
+        if (active) setComparisonError(t("Could not load ground comparison data. Please try again."));
+      });
+    return () => { active = false; };
+  }, [batches, isStudent, selectedDate, locale]);
 
   useEffect(() => {
     setStandardForm({
@@ -42,28 +53,9 @@ export function GroundManagement({ user, students, batches = [], entries, target
   }, [targets]);
 
   const studentsById = new Map(managedStudents.map((student) => [student.id, student]));
-  const selectedLogs = entries.filter((entry) => entry.date === selectedDate && studentsById.has(entry.studentId));
   const orphanedLogs = user.role === "admin"
     ? entries.filter((entry) => entry.date === selectedDate && !studentsById.has(entry.studentId))
     : [];
-  const average = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-  const validRuns = (entry) => normalizeGroundEntry(entry).runs
-    .filter((run) => Number(run.distanceMeters) > 0 && Number(run.timeSeconds) > 0)
-    .map((run) => ({ distanceMeters: Number(run.distanceMeters), timeSeconds: Number(run.timeSeconds) }));
-  const validThrows = (entry) => normalizeGroundEntry(entry).shotPutThrows
-    .map((attempt) => Number(attempt.distanceMeters))
-    .filter((distance) => Number.isFinite(distance) && distance > 0);
-  const runAverageForDistance = (entry, distance) => average(validRuns(entry)
-    .filter((run) => run.distanceMeters === distance)
-    .map((run) => run.timeSeconds));
-  const shotPutAverageForEntry = (entry) => average(validThrows(entry));
-  const getTarget = (value) => value === null || value === "" || value === undefined || !Number.isFinite(Number(value))
-    ? null
-    : Number(value);
-  const target100m = getTarget(targets?.run100mMaxSeconds);
-  const target1600m = getTarget(targets?.run1600mMaxSeconds);
-  const targetShotPut = getTarget(targets?.shotPutMinMeters);
-
   function formatNumber(value) {
     const number = Number(value);
     return Number.isInteger(number) ? String(number) : number.toFixed(1);
@@ -86,22 +78,25 @@ export function GroundManagement({ user, students, batches = [], entries, target
   }
 
   function getShotPutSummary(entry) {
-    const throws = validThrows(entry);
-    return throws.length ? `${throws.length} ${t("throws")} · avg ${formatNumber(average(throws))} m` : "—";
+    const throws = entry?.shotPutThrows || [];
+    const average = entry?.analysis?.shotPut?.average;
+    return throws.length && average != null
+      ? `${throws.length} ${t("throws")} · avg ${formatNumber(average)} m`
+      : "—";
   }
 
   function getBestWorstSummary(entry, activity) {
     if (!entry) return "—";
     if (activity === "shotPut") {
-      const throws = validThrows(entry);
-      return throws.length
-        ? `${t("Best")}: ${formatNumber(Math.max(...throws))} m · ${t("Worst")}: ${formatNumber(Math.min(...throws))} m`
+      const metric = entry.analysis?.shotPut;
+      return metric
+        ? `${t("Best")}: ${formatNumber(metric.best)} m · ${t("Worst")}: ${formatNumber(metric.worst)} m`
         : "—";
     }
     const distance = Number(activity);
-    const times = validRuns(entry).filter((run) => run.distanceMeters === distance).map((run) => run.timeSeconds);
-    return times.length
-      ? `${t("Best")}: ${formatRunTime(Math.min(...times))} · ${t("Worst")}: ${formatRunTime(Math.max(...times))}`
+    const metric = entry.analysis?.runs?.find((run) => run.distanceMeters === distance);
+    return metric
+      ? `${t("Best")}: ${formatRunTime(metric.best)} · ${t("Worst")}: ${formatRunTime(metric.worst)}`
       : "—";
   }
 
@@ -112,88 +107,16 @@ export function GroundManagement({ user, students, batches = [], entries, target
       .join(" · ") || "—";
   }
 
-  function getAssessment(entry, student) {
-    if (!entry) return { text: t("No submission"), tone: "neutral", run100mLow: false, run1600mLow: false, shotPutLow: false };
-    const batchEntries = selectedLogs
-      .filter((item) => studentsById.get(item.studentId)?.batch === student.batch);
-    const batchRunAverage = (distance) => average(batchEntries
-      .map((item) => runAverageForDistance(item, distance))
-      .filter((value) => value !== null));
-    const batchShotPutAverage = average(batchEntries
-      .map(shotPutAverageForEntry)
-      .filter((value) => value !== null));
-    const own100m = runAverageForDistance(entry, 100);
-    const own1600m = runAverageForDistance(entry, 1600);
-    const ownShotPut = shotPutAverageForEntry(entry);
-    const baseline100m = target100m ?? batchRunAverage(100);
-    const baseline1600m = target1600m ?? batchRunAverage(1600);
-    const baselineShotPut = targetShotPut ?? batchShotPutAverage;
-    const run100mLow = own100m !== null && baseline100m !== null && own100m > baseline100m;
-    const run1600mLow = own1600m !== null && baseline1600m !== null && own1600m > baseline1600m;
-    const shotPutLow = ownShotPut !== null && baselineShotPut !== null && ownShotPut < baselineShotPut;
-    if (!run100mLow && !run1600mLow && !shotPutLow) {
-      return { text: t("On track"), tone: "success", run100mLow, run1600mLow, shotPutLow };
-    }
-    const missedSetStandard = (target100m !== null && run100mLow)
-      || (target1600m !== null && run1600mLow)
-      || (targetShotPut !== null && shotPutLow);
+  function getAssessment(analysis) {
+    const result = analysis && typeof analysis === "object" ? analysis : null;
+    const label = result?.label || "No submission";
     return {
-      text: t(missedSetStandard ? "Below standard" : "Below average"),
-      tone: "warning",
-      run100mLow,
-      run1600mLow,
-      shotPutLow,
+      text: t(label),
+      tone: label === "No submission" ? "neutral" : label === "On track" ? "success" : "warning",
+      run100mLow: Boolean(result?.runs?.find((run) => run.distanceMeters === 100)?.below),
+      run1600mLow: Boolean(result?.runs?.find((run) => run.distanceMeters === 1600)?.below),
+      shotPutLow: Boolean(result?.shotPut?.below),
     };
-  }
-
-  function submitStudentEntry(event) {
-    event.preventDefault();
-    const runRows = form.runs.filter((run) => run.timeSeconds !== "" || ![100, 1600].includes(Number(run.distanceMeters)));
-    if (runRows.some((run) => run.distanceMeters === "" || run.timeSeconds === "")) {
-      setFormError(t("Enter both distance and time for each running entry."));
-      return;
-    }
-    if (runRows.some((run) => !Number.isFinite(Number(run.distanceMeters)) || !Number.isFinite(Number(run.timeSeconds)) || Number(run.distanceMeters) <= 0 || Number(run.distanceMeters) > 50000 || Number(run.timeSeconds) <= 0 || Number(run.timeSeconds) > 3600)) {
-      setFormError(t("Enter both distance and time for each running entry."));
-      return;
-    }
-    const throwRows = form.shotPutThrows.filter((attempt) => attempt.distanceMeters !== "");
-    if (throwRows.some((attempt) => !Number.isFinite(Number(attempt.distanceMeters)) || Number(attempt.distanceMeters) <= 0 || Number(attempt.distanceMeters) > 30)) {
-      setFormError(t("Enter a positive distance for each shot-put throw."));
-      return;
-    }
-    const activityRows = form.otherActivities.filter((activity) => activity.name.trim() || activity.details.trim());
-    if (activityRows.some((activity) => !activity.name.trim())) {
-      setFormError(t("Please name each custom activity before saving."));
-      return;
-    }
-    if (!runRows.length && !throwRows.length && !activityRows.length) {
-      setFormError(t("Training log must include at least one completed activity."));
-      return;
-    }
-    onSaveEntry({
-      id: ownEntry?.id || `${ownStudentId}-${selectedDate}`,
-      studentId: ownStudentId,
-      name: user.name,
-      batch: ownStudent?.batch || t("Unassigned batch"),
-      date: selectedDate,
-      runs: runRows.map((run) => ({
-        id: run.id,
-        distanceMeters: Number(run.distanceMeters),
-        timeSeconds: Number(run.timeSeconds),
-      })),
-      shotPutThrows: throwRows.map((attempt) => ({
-        id: attempt.id,
-        distanceMeters: Number(attempt.distanceMeters),
-      })),
-      otherActivities: activityRows.map((activity) => ({
-        id: activity.id,
-        name: activity.name.trim(),
-        details: activity.details.trim(),
-      })),
-      notes: form.notes.trim(),
-    });
-    setFormError("");
   }
 
   function submitStandards(event) {
@@ -212,30 +135,15 @@ export function GroundManagement({ user, students, batches = [], entries, target
     );
   }
 
-  function updateActivityRow(field, id, key, value) {
-    setForm((current) => ({
-      ...current,
-      [field]: current[field].map((row) => row.id === id ? { ...row, [key]: value } : row),
-    }));
-  }
-
-  function removeActivityRow(field, id) {
-    setForm((current) => ({ ...current, [field]: current[field].filter((row) => row.id !== id) }));
-  }
-
-  function addActivityRow(field, row) {
-    setForm((current) => ({ ...current, [field]: [...current[field], row] }));
-  }
-
   if (isStudent) {
     const ownEntries = entries
       .filter((entry) => entry.studentId === ownStudentId)
       .sort((left, right) => right.date.localeCompare(left.date));
-    const allOwnRuns = ownEntries.flatMap(validRuns);
-    const averageOwn100m = average(allOwnRuns.filter((run) => run.distanceMeters === 100).map((run) => run.timeSeconds));
-    const averageOwn1600m = average(allOwnRuns.filter((run) => run.distanceMeters === 1600).map((run) => run.timeSeconds));
-    const ownThrows = ownEntries.flatMap(validThrows);
-    const averageOwnShotPut = average(ownThrows);
+    const latestAnalysis = ownEntries[0]?.analysis;
+    const averageOwn100m = latestAnalysis?.runs?.find((run) => run.distanceMeters === 100)?.average ?? null;
+    const averageOwn1600m = latestAnalysis?.runs?.find((run) => run.distanceMeters === 1600)?.average ?? null;
+    const averageOwnShotPut = latestAnalysis?.shotPut?.average ?? null;
+    const ownThrows = ownEntries.reduce((total, entry) => total + (entry.shotPutThrows || []).length, 0);
 
     return <div className="ground-page">
       <div className="page-intro">
@@ -243,14 +151,15 @@ export function GroundManagement({ user, students, batches = [], entries, target
       </div>
       <div className="ground-student-layout">
         <section className="panel ground-entry-panel">
-          <div className="panel-heading"><div><h2>{t("Today's training log")}</h2><p>{t("Choose a date and enter your completed practice. You can update your entry for that day.")}</p></div><div className={`ground-entry-state ${ownEntry ? "is-saved" : ""}`}><span />{t(ownEntry ? "Your entry for this date is already saved." : "No entry for this date yet.")}</div></div>
-          <form className="ground-entry-form" onSubmit={submitStudentEntry}>
+          <div className="panel-heading"><div><h2>{t("Today's training log")}</h2><p>{t("Choose a date to review your completed practice.")}</p></div><div className={`ground-entry-state ${ownEntry ? "is-saved" : ""}`}><span />{t(ownEntry ? "Your entry for this date is already saved." : "No entry for this date yet.")}</div></div>
+          <div className="ground-entry-form">
             <label className="field-label">{t("Training date")}<input type="date" value={selectedDate} max={today} onChange={(event) => setSelectedDate(event.target.value)} required /></label>
-            <GroundActivityTabs form={form} updateActivityRow={updateActivityRow} removeActivityRow={removeActivityRow} addActivityRow={addActivityRow} locale={locale} />
-            <label className="field-label ground-notes-field">{t("Practice notes (optional)")}<textarea value={form.notes} onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))} rows="3" maxLength="300" placeholder={t("Practice notes (optional)")} /></label>
-            {formError && <div className="form-error ground-form-error">{formError}</div>}
-            <div className="ground-form-footer"><span>{t("Batch")}: <b>{ownStudent?.batch ? t(ownStudent.batch) : t("Unassigned batch")}</b></span><button className="button button-dark" type="submit"><Check size={15} />{t(ownEntry ? "Update daily log" : "Save daily log")}</button></div>
-          </form>
+            <p>{t("Running distances & times")}: <b>{ownEntry ? getRunSummary(ownEntry) : "—"}</b></p>
+            <p>{t("Shot-put throws / average")}: <b>{ownEntry ? getShotPutSummary(ownEntry) : "—"}</b></p>
+            <p>{t("Other activities")}: <b>{ownEntry ? getOtherActivitySummary(ownEntry) : "—"}</b></p>
+            <label className="field-label ground-notes-field">{t("Practice notes (optional)")}<textarea value={ownEntry?.notes || ""} rows="3" readOnly /></label>
+            <div className="ground-form-footer"><span>{t("Batch")}: <b>{ownStudent?.batch ? t(ownStudent.batch) : t("Unassigned batch")}</b></span></div>
+          </div>
         </section>
         <section className="ground-student-stats">
           <div className="metric-card"><div className="metric-top"><span>{t("Recorded sessions")}</span><span className="metric-icon metric-green"><CalendarDays size={16} /></span></div><div className="metric-value">{ownEntries.length}</div><div className="metric-foot">{t("Your recent training")}</div></div>
@@ -269,18 +178,43 @@ export function GroundManagement({ user, students, batches = [], entries, target
     </div>;
   }
 
-  const submittedIds = new Set(selectedLogs.map((entry) => entry.studentId));
-  const needsAttention = managedStudents
-    .map((student) => ({ student, entry: selectedLogs.find((item) => item.studentId === student.id) }))
-    .filter(({ student, entry }) => entry && getAssessment(entry, student).tone === "warning");
-  const rows = managedStudents
-    .map((student) => {
-      const entry = selectedLogs.find((item) => item.studentId === student.id);
-      return { student, entry, assessment: getAssessment(entry, student) };
-    })
+  const rows = comparisonRows.map((record) => {
+    const student = studentsById.get(record.studentId) || {
+      id: record.studentId,
+      name: record.studentName,
+      batchId: record.batchId,
+      batch: record.batchName,
+      batchName: record.batchName,
+    };
+    const entry = record.log || null;
+    return { student, entry, assessment: getAssessment(record.analysis) };
+  });
+  const comparisonIds = new Set(rows.map(({ student }) => student.id));
+  const unassignedRows = managedStudents
+    .filter((student) => !student.batchId && !comparisonIds.has(student.id))
+    .map((student) => ({
+      student,
+      entry: null,
+      assessment: getAssessment("No submission"),
+    }));
+  const reportRows = [...rows, ...unassignedRows]
     .filter(({ student, entry }) => `${student.name} ${student.batchName || student.batch || ""} ${entry ? getRunSummary(entry) : ""} ${entry ? getShotPutSummary(entry) : ""} ${entry ? getOtherActivitySummary(entry) : ""} ${entry?.notes || ""}`.toLowerCase().includes(search.toLowerCase()));
+  const submittedIds = new Set(rows.filter(({ entry }) => entry).map(({ student }) => student.id));
+  const needsAttention = rows.filter(({ assessment }) => assessment.tone === "warning");
 
   return <div className="ground-page">
+    <section className="panel ground-standards-panel">
+      <div className="ground-standards-copy">
+        <span className="ground-standards-icon"><Target size={16} /></span>
+        <div><h2>{t("Performance standards")}</h2><p>{t("If a standard is blank, compare with today's batch average.")}</p></div>
+      </div>
+      <form className="ground-standards-form" onSubmit={submitStandards}>
+        <label className="field-label">{t("100 m maximum time (seconds)")}<input type="number" min="0.1" step="0.1" value={standardForm.run100mMaxSeconds} onChange={(event) => setStandardForm((current) => ({ ...current, run100mMaxSeconds: event.target.value }))} /></label>
+        <label className="field-label">{t("1600 m maximum time (seconds)")}<input type="number" min="0.1" step="0.1" value={standardForm.run1600mMaxSeconds} onChange={(event) => setStandardForm((current) => ({ ...current, run1600mMaxSeconds: event.target.value }))} /></label>
+        <label className="field-label">{t("Min shot-put distance (metres)")}<input type="number" min="0.1" step="0.1" value={standardForm.shotPutMinMeters} onChange={(event) => setStandardForm((current) => ({ ...current, shotPutMinMeters: event.target.value }))} /></label>
+        <button className="button button-outline" type="submit">{t("Save standards")}</button>
+      </form>
+    </section>
     <div className="page-intro">
       <div><h1>{t("Daily reports")}</h1></div>
       <label className="ground-date-control"><CalendarDays size={16} /><span>{t("Training date")}</span><input type="date" value={selectedDate} max={today} onChange={(event) => setSelectedDate(event.target.value)} /></label>
@@ -290,11 +224,14 @@ export function GroundManagement({ user, students, batches = [], entries, target
         <div className="records-count"><b>{t(user.role === "teacher" ? "My assigned students" : "All enrolled students")}</b><span> · {formatDate(selectedDate)}</span></div>
         <label className="table-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search records...")} /></label>
       </div>
+      {user.role === "teacher" && <div className="attendance-month-summary">
+        {t("Teachers may edit ground logs only within the last 7 days.")}
+      </div>}
       <div className="ground-activity-tabs ground-report-tabs" role="tablist" aria-label={t("Training activities")}>
         {[["100", "100 m"], ["1600", "1600 m"], ["shotPut", "Shot put"], ["other", "Other"]].map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={activeReportTab === id} className={activeReportTab === id ? "active" : ""} onClick={() => setActiveReportTab(id)}>{t(label)}</button>)}
       </div>
       <div className="ground-table-scroll"><table className="ground-table ground-admin-table"><thead><tr><th>{t("Student")}</th><th>{t("Batch")}</th><th>{t(activeReportTab === "other" ? "Other activities" : activeReportTab === "shotPut" ? "Shot put" : activeReportTab === "100" ? "100 m" : "1600 m")}</th><th>{t("Assessment")}</th><th>{t("Notes")}</th><th>{t("Actions")}</th></tr></thead><tbody>
-        {rows.map(({ student, entry, assessment }) => <tr key={student.id}>
+        {reportRows.map(({ student, entry, assessment }) => <tr key={student.id}>
           <td><div className="ground-student-cell"><Avatar {...student} /><div><b>{student.name}</b><small>{student.id}</small></div></div></td>
           <td>{t(student.batchName || student.batch || "Deleted batch")}</td>
           <td className={(activeReportTab === "shotPut" && assessment.shotPutLow) || (activeReportTab === "100" && assessment.run100mLow) || (activeReportTab === "1600" && assessment.run1600mLow) ? "ground-low-value" : ""}>{activeReportTab === "other" ? (entry ? getOtherActivitySummary(entry) : "—") : getBestWorstSummary(entry, activeReportTab)}</td>
@@ -307,7 +244,8 @@ export function GroundManagement({ user, students, batches = [], entries, target
           <td>{activeReportTab === "other" ? getOtherActivitySummary(entry) : activeReportTab === "shotPut" ? getShotPutSummary(entry) : getRunSummary(entry)}</td>
           <td>—</td><td>{entry.notes || "—"}</td><td>—</td>
         </tr>)}
-        {rows.length === 0 && orphanedLogs.length === 0 && <tr><td className="ground-empty" colSpan="6">{managedStudents.length ? t("No student records match your search.") : t("No training entries for this date yet.")}</td></tr>}
+        {comparisonError && <tr><td className="ground-empty" colSpan="6">{comparisonError}</td></tr>}
+        {reportRows.length === 0 && orphanedLogs.length === 0 && !comparisonError && <tr><td className="ground-empty" colSpan="6">{managedStudents.length ? t("No student records match your search.") : t("No training entries for this date yet.")}</td></tr>}
       </tbody></table></div>
       <div className="ground-table-footer"><span>{t("Reports submitted")}: <b>{submittedIds.size}</b> / {managedStudents.length}</span><span>{needsAttention.length} {t("Needs attention").toLowerCase()}</span></div>
     </section>

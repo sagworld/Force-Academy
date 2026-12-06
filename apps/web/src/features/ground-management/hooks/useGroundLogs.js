@@ -1,16 +1,10 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { groundLogService } from "../services/groundLogService.js";
 
 export default function useGroundLogs(user) {
   const [data, setData] = useState({ entries: [], targets: {} });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const snapshot = useSyncExternalStore(
-    groundLogService.subscribe,
-    groundLogService.getSnapshot,
-    groundLogService.getSnapshot,
-  );
-
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -29,7 +23,7 @@ export default function useGroundLogs(user) {
 
   useEffect(() => {
     refresh();
-  }, [refresh, snapshot]);
+  }, [refresh]);
 
   return {
     ...data,

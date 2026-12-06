@@ -523,3 +523,35 @@ export const timetableEntries = sqliteTable("timetable_entries", {
   index("timetable_entries_day_of_week_idx").on(table.dayOfWeek),
   index("timetable_entries_status_idx").on(table.status),
 ]);
+
+export const groundLogs = sqliteTable("ground_logs", {
+  id: text("id").primaryKey(),
+  studentId: text("student_id").notNull().references(() => students.id, { onDelete: "restrict" }),
+  batchId: text("batch_id").notNull().references(() => batches.id, { onDelete: "restrict" }),
+  date: text("date").notNull(),
+  runs: text("runs").notNull(),
+  shotPut: text("shot_put").notNull(),
+  other: text("other").notNull(),
+  notes: text("notes"),
+  createdBy: text("created_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  uniqueIndex("ground_logs_student_date_unique").on(table.studentId, table.date),
+  index("ground_logs_batch_date_idx").on(table.batchId, table.date),
+  index("ground_logs_student_date_idx").on(table.studentId, table.date),
+]);
+
+export const groundTargets = sqliteTable("ground_targets", {
+  id: integer("id").primaryKey(),
+  run100mMaxS: real("run100m_max_s"),
+  run1600mMaxS: real("run1600m_max_s"),
+  shotPutMinM: real("shot_put_min_m"),
+  updatedBy: text("updated_by").references(() => users.id, { onDelete: "restrict" }),
+  updatedAt: text("updated_at"),
+}, (table) => [
+  check("ground_targets_id_check", sql`${table.id} = 1`),
+  check("ground_targets_run100m_check", sql`${table.run100mMaxS} IS NULL OR ${table.run100mMaxS} > 0`),
+  check("ground_targets_run1600m_check", sql`${table.run1600mMaxS} IS NULL OR ${table.run1600mMaxS} > 0`),
+  check("ground_targets_shot_put_check", sql`${table.shotPutMinM} IS NULL OR ${table.shotPutMinM} > 0`),
+]);

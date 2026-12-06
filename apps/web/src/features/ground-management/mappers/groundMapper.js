@@ -22,3 +22,41 @@ export const groundMapper = {
     return { ...record };
   },
 };
+
+export const groundLogMapper = {
+  fromApi(record) {
+    return {
+      ...record,
+      batch: record.batchName,
+      shotPutThrows: record.shotPut || [],
+      otherActivities: record.other || [],
+    };
+  },
+  toApi(record) {
+    return {
+      studentId: record.studentId,
+      date: record.date,
+      runs: record.runs || [],
+      shotPut: record.shotPutThrows || record.shotPut || [],
+      other: record.otherActivities || record.other || [],
+      notes: record.notes ?? "",
+    };
+  },
+};
+
+export const groundTargetsMapper = {
+  fromApi(record) {
+    return {
+      run100mMaxSeconds: record.run100mMaxSeconds ?? null,
+      run1600mMaxSeconds: record.run1600mMaxSeconds ?? null,
+      shotPutMinMeters: record.shotPutMinMeters ?? null,
+    };
+  },
+  toApi(record) {
+    return {
+      run100mMaxSeconds: record.run100mMaxSeconds ?? null,
+      run1600mMaxSeconds: record.run1600mMaxSeconds ?? null,
+      shotPutMinMeters: record.shotPutMinMeters ?? null,
+    };
+  },
+};
