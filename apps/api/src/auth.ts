@@ -9,6 +9,7 @@ const ABSOLUTE_SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 const IDLE_SESSION_MS = 8 * 60 * 60 * 1000;
 const LAST_SEEN_WRITE_INTERVAL_MS = 10 * 60 * 1000;
 const SESSION_COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
+const routeGuardRoles = new WeakMap<Function, readonly AuthenticatedUser["role"][]>();
 
 interface SessionUserRow {
   session_id: string;
@@ -210,11 +211,18 @@ export const requireAuth: MiddlewareHandler<AppEnvironment> = async (context, ne
   }
   return next();
 };
+routeGuardRoles.set(requireAuth, ["admin", "teacher", "student"]);
+
+export function getRouteGuardRoles(
+  handler: Function,
+): readonly AuthenticatedUser["role"][] | undefined {
+  return routeGuardRoles.get(handler);
+}
 
 export function requireRole(
   ...roles: AuthenticatedUser["role"][]
 ): MiddlewareHandler<AppEnvironment> {
-  return async (context, next) => {
+  const guard: MiddlewareHandler<AppEnvironment> = async (context, next) => {
     const user = context.get("user");
     if (!user) {
       return unauthenticated(context);
@@ -224,6 +232,8 @@ export function requireRole(
     }
     return next();
   };
+  routeGuardRoles.set(guard, roles);
+  return guard;
 }
 
 export function scopeFor(user: AuthenticatedUser): {

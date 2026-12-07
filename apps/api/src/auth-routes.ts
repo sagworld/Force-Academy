@@ -17,6 +17,12 @@ import {
   activateFileStatement, assertAttachableFile, markFileDeletingStatement,
 } from "./files/service.js";
 import { resetUserPassword } from "./users.js";
+import {
+  enforceRateLimit,
+  LOGIN_RATE_WINDOW_MS,
+  loginRateLimitKey,
+  USER_RATE_WINDOW_MS,
+} from "./rate-limit.js";
 
 const loginSchema = z
   .object({
@@ -153,11 +159,16 @@ const dummyPasswordHash =
 
 export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
   app.post("/api/v1/auth/login", async (context) => {
-    const body = await parseBody(context, loginSchema);
+    const limited = await enforceRateLimit(
+      context,
+      await loginRateLimitKey(requestIp(context)),
+      20,
+      LOGIN_RATE_WINDOW_MS,
+    );
+    if (limited) return limited;
     const pepper = context.env.PEPPER;
-    if (!pepper) {
-      return errorResponse(context, "INTERNAL", "An unexpected error occurred");
-    }
+    if (!pepper) throw new Error("PEPPER is required for password operations");
+    const body = await parseBody(context, loginSchema);
 
     const user = await context.env.DB.prepare(
       `SELECT id, role, login_id, name, password_hash, must_change_password, status,
@@ -291,14 +302,19 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
   });
 
   app.post("/api/v1/auth/change-password", requireAuth, async (context) => {
-    const body = await parseBody(context, changePasswordSchema);
     const user = authenticatedUser(context);
+    const limited = await enforceRateLimit(
+      context,
+      `change-password:user:${user.id}`,
+      10,
+      USER_RATE_WINDOW_MS,
+    );
+    if (limited) return limited;
+    const pepper = context.env.PEPPER;
+    if (!pepper) throw new Error("PEPPER is required for password operations");
+    const body = await parseBody(context, changePasswordSchema);
     const sessionId = context.get("sessionId");
     if (!sessionId) throw new Error("Session ID is unavailable after requireAuth");
-    const pepper = context.env.PEPPER;
-    if (!pepper) {
-      return errorResponse(context, "INTERNAL", "An unexpected error occurred");
-    }
     const stored = await context.env.DB.prepare("SELECT password_hash FROM users WHERE id = ?")
       .bind(user.id)
       .first<{ password_hash: string }>();
@@ -338,9 +354,7 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
       const currentSessionId = context.get("sessionId");
       if (!currentSessionId) throw new Error("Session ID is unavailable after requireAuth");
       const pepper = context.env.PEPPER;
-      if (!pepper) {
-        return errorResponse(context, "INTERNAL", "An unexpected error occurred");
-      }
+      if (!pepper) throw new Error("PEPPER is required for password operations");
       const target = await context.env.DB.prepare("SELECT id FROM users WHERE id = ?")
         .bind(userId)
         .first<{ id: string }>();

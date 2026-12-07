@@ -15,6 +15,9 @@ import { registerMasterDataRoutes } from "./master-data/routes.js";
 import { registerResultRoutes } from "./results/routes.js";
 import { registerGroundRoutes } from "./ground/routes.js";
 import { registerDashboardRoutes } from "./dashboard/routes.js";
+import { writeRequestLog } from "./logging.js";
+
+const MAX_JSON_BODY_BYTES = 1024 * 1024;
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -30,12 +33,85 @@ const contentSecurityPolicy = [
   "font-src 'self' https://fonts.gstatic.com",
 ].join("; ");
 
+async function enforceJsonBodyLimit(
+  context: Parameters<import("hono").MiddlewareHandler<AppEnvironment>>[0],
+  next: Parameters<import("hono").MiddlewareHandler<AppEnvironment>>[1],
+) {
+  const contentType = context.req.header("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
+  if (
+    !contentType ||
+    (contentType !== "application/json" && !contentType.endsWith("+json")) ||
+    !context.req.raw.body
+  ) {
+    return next();
+  }
+
+  const contentLength = Number(context.req.header("Content-Length"));
+  const originalRequest = context.req.raw;
+  const reader = originalRequest.body?.getReader();
+  if (!reader) return next();
+  let bytesRead = 0;
+  let tooLarge = Number.isFinite(contentLength) && contentLength > MAX_JSON_BODY_BYTES;
+  const chunks: Uint8Array[] = [];
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytesRead += value.byteLength;
+      if (bytesRead > MAX_JSON_BODY_BYTES) {
+        tooLarge = true;
+      }
+      if (!tooLarge) chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (tooLarge) {
+    return errorResponse(context, "PAYLOAD_TOO_LARGE", "JSON request body exceeds 1 MB");
+  }
+
+  const body = new Uint8Array(bytesRead);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  context.req.raw = new Request(originalRequest.url, {
+    method: originalRequest.method,
+    headers: originalRequest.headers,
+    body,
+  });
+
+  return next();
+}
+
 export function createApp(includeTestRoutes = false) {
   const app = new Hono<AppEnvironment>();
 
   app.use("*", async (context, next) => {
     context.set("requestId", crypto.randomUUID());
     await next();
+  });
+
+  app.use("*", async (context, next) => {
+    const startedAt = performance.now();
+    try {
+      await next();
+    } finally {
+      const requestId = context.get("requestId");
+      writeRequestLog(
+        {
+          requestId,
+          method: context.req.method,
+          path: new URL(context.req.url).pathname,
+          status: context.res.status,
+          duration: Math.max(0, Math.round(performance.now() - startedAt)),
+          userId: context.get("user")?.id ?? null,
+        },
+        context.error instanceof Error ? context.error : undefined,
+      );
+    }
   });
 
   app.use("/api/v1/auth/*", async (context, next) => {
@@ -81,6 +157,8 @@ export function createApp(includeTestRoutes = false) {
     await next();
   });
 
+  app.use("*", enforceJsonBodyLimit);
+
   app.onError(handleApiError);
   app.use("/api/v1/*", sessionMiddleware);
 
@@ -103,6 +181,9 @@ export function createApp(includeTestRoutes = false) {
     app.post("/api/v1/__test/origin", (context) =>
       context.json({ data: { reached: true } }),
     );
+    app.get("/api/v1/__test/error", () => {
+      throw new Error("test-only internal failure");
+    });
   }
 
   registerAuthRoutes(app);
@@ -141,6 +222,7 @@ const worker: ExportedHandler<WorkerBindings> = {
     const now = new Date();
     executionContext.waitUntil(Promise.all([
       deleteExpiredSessions(env.DB, now),
+      deleteExpiredRateLimits(env.DB, now),
       sweepR2Files(env.DB, env.FILES, now),
       finalizeOverdueAttempts(env.DB, now),
     ]));
@@ -162,5 +244,21 @@ export async function deleteExpiredSessions(database: D1Database, now: Date): Pr
        )`,
     )
     .bind(now.toISOString(), idleCutoff)
+    .run();
+}
+
+export async function deleteExpiredRateLimits(database: D1Database, now: Date): Promise<void> {
+  const cutoff = now.getTime() - 24 * 60 * 60 * 1000;
+  await database
+    .prepare(
+      `DELETE FROM rate_limits
+       WHERE key IN (
+         SELECT key FROM rate_limits
+         WHERE window_start <= ?
+         ORDER BY window_start
+         LIMIT 200
+       )`,
+    )
+    .bind(cutoff)
     .run();
 }

@@ -85,8 +85,12 @@ export async function removeDeletingFile(
 ): Promise<boolean> {
   try {
     await bucket.delete(file.r2Key);
-  } catch {
-    console.error("R2 file cleanup failed; file remains queued for retry.", { fileId: file.id });
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: "r2_file_cleanup_failed",
+      errorName: error instanceof Error ? error.name : "UnknownError",
+      errorMessage: error instanceof Error ? error.message : "R2 deletion failed",
+    }));
     return false;
   }
   await database.prepare("DELETE FROM files WHERE id = ? AND status = 'deleting'")

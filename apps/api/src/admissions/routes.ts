@@ -422,7 +422,7 @@ async function approveAdmission(context: Context<AppEnvironment>): Promise<Respo
   }
 
   const pepper = context.env.PEPPER;
-  if (!pepper) throw new ApiError("INTERNAL", "An unexpected error occurred");
+  if (!pepper) throw new Error("PEPPER is required for password operations");
   const counter = await context.env.DB.prepare(
     `INSERT INTO counters (key, value) VALUES ('prn', 1)
      ON CONFLICT(key) DO UPDATE SET value = value + 1

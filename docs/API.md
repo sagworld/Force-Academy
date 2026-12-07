@@ -10,6 +10,7 @@ Base URL: `/api/v1`. Requests that change data must include the exact configured
 - List pagination defaults to `page=1&pageSize=20`; `pageSize` is capped at 100. `search` searches the resource's text fields. `sort` accepts only resource-specific `field:asc` or `field:desc` values.
 - Resource list filters are limited to the supported fields described below. `includeArchived=true` is admin-only. Archived records are omitted by default.
 - Request bodies reject unknown fields, trim strings, and enforce field length limits. `PUT` accepts a non-empty partial object.
+- JSON request bodies are limited to 1 MiB and larger requests return `413 PAYLOAD_TOO_LARGE`. Multipart uploads use their purpose-specific file limits instead.
 - IDs are server-generated prefixed ULIDs. Timestamps are UTC ISO strings.
 - Resource access follows the role scopes documented below. Out-of-scope detail reads return 404 rather than revealing a record.
 
@@ -27,7 +28,7 @@ Base URL: `/api/v1`. Requests that change data must include the exact configured
 | `GET /academy-profile` | Signed in | Returns the academy profile. |
 | `PUT /academy-profile` | Admin | Updates profile fields and optionally attaches/clears `logoFileId` and `feeQrFileId`. Each ID must reference a pending file with the matching purpose. |
 
-`/auth/*` responses are marked `Cache-Control: no-store`. Passwords and password hashes are never included in audit details.
+`/auth/*` responses are marked `Cache-Control: no-store`. Passwords and password hashes are never included in audit details. Login is limited to 20 requests per 10 minutes per client IP; password changes are limited to 10 requests per hour per user. File uploads are limited to 60 requests per hour per user. Limits are enforced atomically in D1. A rejected request returns `429 RATE_LIMITED` with a `Retry-After` header. Login limits are keyed by a SHA-256 digest of `CF-Connecting-IP`; local requests without that header share a fixed local key.
 
 ## Master data
 
@@ -295,6 +296,8 @@ Migration `0008_exams_results.sql` adds the exam, batch assignment, question, at
 
 The daily scheduled handler finalizes at most 200 overdue InProgress attempts per run. Violation counts are advisory and do not affect grading. `exam_attachment` downloads use the private file route; students may download only after starting an attempt, while it remains InProgress or after submission. Exam attachments must be uploaded with purpose `exam_attachment`; attaching an uploader-owned pending file activates it.
 
+Migration `0010_production_hardening.sql` adds the D1-backed `rate_limits` table and its cleanup index. The daily scheduled handler removes at most 200 expired rate-limit rows per run.
+
 Exam audit actions are `exam_created`, `updated`, `archived`, `status_changed`, `questions_replaced`, `attempt_started`, `attempt_submitted`, `attempt_reset`, `results_published`, and `results_unpublished`. Audit details contain IDs, counts, or status only; they never contain question text, answers, or personal data.
 
 ## Read scopes and deletion
@@ -310,3 +313,5 @@ Exam audit actions are `exam_created`, `updated`, `archived`, `status_changed`, 
 ## Audit
 
 Successful create, update, archive, restore, delete, and linked-password reset operations append an audit row. Audit details contain changed field names only; they never contain passwords or password hashes.
+
+Worker request logs are one-line JSON with `requestId`, method, pathname (never query parameters), status, duration in milliseconds, and authenticated `userId` or `null`. A 500 log additionally contains the error name and message; responses do not expose stack traces. Request bodies, cookies, credentials, and tokens are not logged.

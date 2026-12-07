@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { asc, desc, sql } from "drizzle-orm";
 import {
   check,
   index,
@@ -63,6 +63,19 @@ export const sessions = sqliteTable(
     index("sessions_user_id_idx").on(table.userId),
     index("sessions_expires_at_idx").on(table.expiresAt),
     index("sessions_last_seen_at_idx").on(table.lastSeenAt),
+  ],
+);
+
+export const rateLimits = sqliteTable(
+  "rate_limits",
+  {
+    key: text("key").primaryKey(),
+    windowStart: integer("window_start").notNull(),
+    count: integer("count").notNull(),
+  },
+  (table) => [
+    check("rate_limits_count_check", sql`${table.count} > 0`),
+    index("rate_limits_window_start_idx").on(table.windowStart),
   ],
 );
 
@@ -275,6 +288,7 @@ export const payments = sqliteTable(
     index("payments_student_id_idx").on(table.studentId),
     index("payments_status_idx").on(table.status),
     index("payments_paid_on_idx").on(table.paidOn),
+    index("payments_created_at_id_idx").on(desc(table.createdAt), asc(table.id)),
   ],
 );
 
@@ -445,6 +459,7 @@ export const attendance = sqliteTable("attendance", {
   uniqueIndex("attendance_student_date_unique").on(table.studentId, table.date),
   index("attendance_batch_date_idx").on(table.batchId, table.date),
   index("attendance_student_date_idx").on(table.studentId, table.date),
+  index("attendance_date_id_idx").on(table.date, table.id),
 ]);
 
 export const notices = sqliteTable("notices", {

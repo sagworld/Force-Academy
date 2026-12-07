@@ -1,6 +1,7 @@
 import { SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { hostOnlyCookie, type HostOnlyCookieOptions } from "../../../shared/cookies.js";
+import { getFixtures, testPassword } from "./helpers/fixtures.js";
 
 const productionOrigin = "https://shauryaacademy.primesolutions.app";
 
@@ -15,16 +16,107 @@ describe("Worker API and static assets", () => {
   });
 
   it("returns a JSON 404 for unknown API routes", async () => {
-    const response = await SELF.fetch(`${productionOrigin}/api/v1/missing`);
+    for (const path of ["/api/v1/missing", "/api/missing", "/api/v2/missing"]) {
+      const response = await SELF.fetch(`${productionOrigin}${path}`);
 
-    expect(response.status).toBe(404);
-    const body = await response.json();
-    expect(body).toMatchObject({
-      code: "NOT_FOUND",
-      message: "API route not found",
+      expect(response.status).toBe(404);
+      const body = await response.json();
+      expect(body).toMatchObject({
+        code: "NOT_FOUND",
+        message: "API route not found",
+        requestId: expect.any(String),
+      });
+      expect(response.headers.get("content-type")).toContain("application/json");
+    }
+  });
+
+  it("rejects JSON bodies larger than 1 MB with a JSON 413", async () => {
+    const body = JSON.stringify({ value: "x".repeat(1024 * 1024) });
+    const response = await SELF.fetch(`${productionOrigin}/api/v1/__test/origin`, {
+      method: "POST",
+      headers: {
+        Origin: productionOrigin,
+        "Content-Type": "application/json",
+      },
+      body,
+    });
+
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "PAYLOAD_TOO_LARGE",
       requestId: expect.any(String),
     });
-    expect(response.headers.get("content-type")).toContain("application/json");
+  });
+
+  it("does not include stack traces or internal messages in 500 responses", async () => {
+    const response = await SELF.fetch(`${productionOrigin}/api/v1/__test/error`);
+    const body = await response.text();
+
+    expect(response.status).toBe(500);
+    expect(body).toContain('"code":"INTERNAL"');
+    expect(body).not.toContain("stack");
+    expect(body).not.toContain("test-only internal failure");
+  });
+
+  it("writes structured request logs without credentials, cookies, or query strings", async () => {
+    const info = vi.spyOn(console, "log").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { users } = getFixtures();
+      const login = await SELF.fetch(`${productionOrigin}/api/v1/auth/login?probe=query-secret`, {
+        method: "POST",
+        headers: {
+          Origin: productionOrigin,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ identifier: users.admin.loginId, password: testPassword }),
+      });
+      expect(login.status).toBe(200);
+      const cookie = login.headers.get("set-cookie") ?? "";
+      const token = cookie.match(/__Host-vasid=([^;]+)/)?.[1];
+      expect(token).toBeTruthy();
+
+      await SELF.fetch(`${productionOrigin}/api/v1/auth/me?probe=query-secret`, {
+        headers: { Cookie: cookie },
+      });
+      await SELF.fetch(`${productionOrigin}/api/v1/__test/error`);
+
+      const lines = [...info.mock.calls, ...errors.mock.calls]
+        .flat()
+        .filter((value): value is string => typeof value === "string");
+      expect(lines.length).toBeGreaterThanOrEqual(3);
+      for (const line of lines) {
+        expect(line).not.toContain(testPassword);
+        expect(line).not.toContain(token);
+        expect(line).not.toContain(cookie);
+        expect(line).not.toContain("query-secret");
+      }
+
+      const records = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(records).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          method: "POST",
+          path: "/api/v1/auth/login",
+          status: 200,
+          userId: null,
+        }),
+        expect.objectContaining({
+          method: "GET",
+          path: "/api/v1/auth/me",
+          status: 200,
+          userId: users.admin.id,
+        }),
+        expect.objectContaining({
+          method: "GET",
+          path: "/api/v1/__test/error",
+          status: 500,
+          errorName: "Error",
+          errorMessage: "test-only internal failure",
+        }),
+      ]));
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it.each([undefined, "https://untrusted.example"])(

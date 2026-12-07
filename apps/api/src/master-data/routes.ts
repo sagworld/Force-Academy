@@ -604,7 +604,7 @@ async function createResource(
     }
 
     if (resource === "students") {
-      if (!pepper) throw new ApiError("INTERNAL", "An unexpected error occurred");
+      if (!pepper) throw new Error("PEPPER is required for password operations");
       const counter = await context.env.DB.prepare(
         `INSERT INTO counters (key, value) VALUES ('prn', 1)
          ON CONFLICT(key) DO UPDATE SET value = value + 1
@@ -635,7 +635,7 @@ async function createResource(
     }
 
     if (resource === "trainers") {
-      if (!pepper) throw new ApiError("INTERNAL", "An unexpected error occurred");
+      if (!pepper) throw new Error("PEPPER is required for password operations");
       const now = new Date().toISOString();
       const trainerValues = { ...values };
       const loginId = String(trainerValues.loginId);
@@ -986,7 +986,7 @@ async function resetLinkedPassword(
   const sessionId = context.get("sessionId");
   if (!sessionId) throw new Error("Session ID is unavailable after requireAuth");
   const pepper = context.env.PEPPER;
-  if (!pepper) throw new ApiError("INTERNAL", "An unexpected error occurred");
+  if (!pepper) throw new Error("PEPPER is required for password operations");
   const temporaryPassword = await resetUserPassword(context.env.DB, {
     userId: linkedUser.id,
     actorUserId: actor.id,

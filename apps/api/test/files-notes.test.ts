@@ -79,6 +79,17 @@ async function createNote(values: Record<string, unknown>, who = actor("admin"))
 }
 
 describe("B6 private file storage and notes APIs", () => {
+  it("keeps multipart uploads under their own limit instead of the JSON body limit", async () => {
+    const payload = new Uint8Array(1024 * 1024 + 1).fill(0x61);
+    const response = await uploadRequest(
+      createFile(payload, "large-note.txt", "text/plain"),
+      "note_attachment",
+      actor("admin"),
+    );
+
+    expect(response.status).toBe(201);
+  });
+
   it("validates file type, magic bytes, emptiness, purpose roles, and per-purpose size limits", async () => {
     expect((await uploadRequest(
       createFile(new Uint8Array([0x4d, 0x5a, 0x00]), "renamed.pdf", "application/pdf"),

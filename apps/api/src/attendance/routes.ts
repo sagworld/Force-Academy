@@ -226,7 +226,7 @@ async function listAttendance(context: Context<AppEnvironment>): Promise<Respons
   const offset = (query.page - 1) * query.pageSize;
   const [count, records] = await Promise.all([
     context.env.DB.prepare(
-      `SELECT COUNT(*) AS total FROM ${attendanceFrom} WHERE ${where}`,
+      `SELECT COUNT(*) AS total FROM attendance AS a WHERE ${where}`,
     ).bind(...bindings).first<{ total: number }>(),
     context.env.DB.prepare(
       `SELECT ${attendanceSelect} FROM ${attendanceFrom}

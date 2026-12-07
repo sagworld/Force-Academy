@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deleteExpiredSessions } from "../src/index.js";
+import { deleteExpiredRateLimits, deleteExpiredSessions } from "../src/index.js";
 import { database, getFixtures } from "./helpers/fixtures.js";
 import { finalizeOverdueAttempts } from "../src/exams/grading.js";
 
@@ -27,6 +27,29 @@ describe("scheduled session cleanup", () => {
     await deleteExpiredSessions(database, now);
     const remaining = await database
       .prepare("SELECT COUNT(*) AS count FROM sessions WHERE token_hash LIKE 'expired-token-%'")
+      .first<{ count: number }>();
+    expect(remaining?.count).toBe(5);
+  });
+
+  it("deletes no more than 200 expired rate-limit rows per run", async () => {
+    const now = new Date();
+    const oldWindow = now.getTime() - 48 * 60 * 60 * 1000;
+    await database
+      .prepare(
+        `WITH RECURSIVE sequence(value) AS (
+           VALUES (1)
+           UNION ALL
+           SELECT value + 1 FROM sequence WHERE value < 205
+         )
+         INSERT INTO rate_limits (key, window_start, count)
+         SELECT 'expired-rate-limit-' || value, ?, 1 FROM sequence`,
+      )
+      .bind(oldWindow)
+      .run();
+
+    await deleteExpiredRateLimits(database, now);
+    const remaining = await database
+      .prepare("SELECT COUNT(*) AS count FROM rate_limits WHERE key LIKE 'expired-rate-limit-%'")
       .first<{ count: number }>();
     expect(remaining?.count).toBe(5);
   });

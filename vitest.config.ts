@@ -8,6 +8,8 @@ const testMigrations = await readD1Migrations("./apps/api/migrations");
 export default defineWorkersConfig({
   test: {
     include: ["apps/api/test/**/*.test.ts", "shared/**/*.test.{js,ts}"],
+    maxWorkers: 2,
+    testTimeout: 30_000,
     poolOptions: {
       workers: {
         wrangler: {

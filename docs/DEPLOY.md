@@ -70,9 +70,10 @@ The bootstrap command prints its generated temporary password once. `npm run dev
 
 3. Copy the D1 ID returned by the create command into `env.production.d1_databases[0].database_id` in `apps/api/wrangler.jsonc`, replacing `REPLACE_AFTER_CREATE`. Never put the production ID in the unused staging block.
 
-4. Apply all pending production migrations (including `0001_counters.sql`, `0002_auth_profile.sql`, `0003_master_data.sql`, `0004_admissions.sql`, `0005_attendance.sql`, `0006_fees_payments.sql`, `0007_files_notes.sql`, `0008_exams_results.sql`, and `0009_ground_management.sql`):
+4. Export the production D1 database before applying migrations, then apply all pending production migrations (including `0001_counters.sql` through `0010_production_hardening.sql`):
 
    ```sh
+   npm run backup:d1
    npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api/wrangler.jsonc --env production
    ```
 
@@ -149,6 +150,18 @@ npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api
 ```
 
 Migration `0009_ground_management.sql` adds ground logs with student/date uniqueness and batch/date and student/date indexes, plus the singleton ground-target row seeded with unset values. Do not apply it to staging.
+
+## B9a production hardening migration
+
+Migration `0010_production_hardening.sql` adds the D1-backed rate-limit table and its cleanup index. First make a manual export with `npm run backup:d1`, then review and apply pending production migrations yourself with the pinned command below. This targets only `veer-academy-db-prod`; do not run it from the assistant and do not use staging:
+
+```sh
+npx wrangler d1 migrations apply veer-academy-db-prod --remote --config apps/api/wrangler.jsonc --env production
+```
+
+After applying migrations, deploy using `npm run deploy:production`, then run `SMOKE_LOGIN` and `SMOKE_PASSWORD` through `npm run smoke -- https://shauryaacademy.primesolutions.app`. The smoke script changes no academy records but login/logout create and remove a session and auth audit entries. See [RUNBOOK.md](./RUNBOOK.md) for recovery, backups, logs, and rollback.
+
+`npm run backup:d1` is an explicit user-invoked script; it exports only the production database to ignored `backups/<timestamp>.sql`. It does not run automatically. `npm run admin:reset-sql -- --login-id <existing-admin-login>` creates ignored `reset-admin-password.sql`; apply it only after review using a pinned Wrangler command. `npm run smoke -- <baseUrl>` runs the read-only health, branding, login, session, dashboard, and logout checks.
 
 ## Production admin bootstrap
 

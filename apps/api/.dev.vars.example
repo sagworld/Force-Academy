@@ -1,2 +1,2 @@
 APP_ORIGIN=http://localhost:5173
-PEPPER=dev-only-value
+# Set a private local PEPPER in apps/api/.dev.vars before running the Worker.

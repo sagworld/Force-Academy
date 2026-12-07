@@ -5,6 +5,7 @@ import type { AppEnvironment, AuthenticatedUser } from "../bindings.js";
 import { auditInsertStatement } from "../audit.js";
 import { authenticatedUser, requireAuth } from "../auth.js";
 import { ApiError } from "../errors.js";
+import { enforceRateLimit, USER_RATE_WINDOW_MS } from "../rate-limit.js";
 import {
   fileDto, getStoredFile, type FilePurpose, type StoredFile,
 } from "./service.js";
@@ -306,7 +307,17 @@ async function publicLogo(context: Context<AppEnvironment>): Promise<Response> {
 }
 
 export function registerFileRoutes(app: Hono<AppEnvironment>): void {
-  app.post("/api/v1/files", requireAuth, uploadFile);
+  app.post("/api/v1/files", requireAuth, async (context) => {
+    const user = authenticatedUser(context);
+    const limited = await enforceRateLimit(
+      context,
+      `files:user:${user.id}`,
+      60,
+      USER_RATE_WINDOW_MS,
+    );
+    if (limited) return limited;
+    return uploadFile(context);
+  });
   app.get("/api/v1/files/:id/content", requireAuth, privateFileContent);
   app.get("/api/v1/public/branding/logo", publicLogo);
 }
