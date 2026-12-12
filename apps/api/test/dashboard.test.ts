@@ -81,6 +81,14 @@ async function seedDashboard(): Promise<void> {
       "INSERT INTO exam_batches (exam_id, batch_id) VALUES (?, ?)",
     ).bind(examId, fixtures.batchId),
     database.prepare(
+      `INSERT INTO student_selections
+       (id, student_id, post, created_by, created_at, updated_at)
+       VALUES (?, ?, 'Forward', ?, ?, ?), (?, ?, 'Captain', ?, ?, ?)`,
+    ).bind(
+      prefixedUlid("sel"), studentId, adminId, at, at,
+      prefixedUlid("sel"), studentId, adminId, at, at,
+    ),
+    database.prepare(
       `INSERT INTO timetable_entries
        (id, title, activity_type, batch_id, trainer_id, day_of_week, start_time, end_time,
         location, status, created_at, updated_at)
@@ -131,6 +139,7 @@ describe("B8 role-scoped dashboard API", () => {
       totalOutstandingPaise: number;
       newAdmissions: number;
       upcomingExams: Array<{ title: string }>;
+      selectedStudents: Array<{ studentId: string; studentName: string; post: string }>;
       attendanceTrend: Array<{ rate: number | null; markedRows: number }>;
     }>(response);
     expect(dashboard).toMatchObject({
@@ -143,6 +152,10 @@ describe("B8 role-scoped dashboard API", () => {
       newAdmissions: 1,
       upcomingExams: [expect.objectContaining({ title: "Dashboard exam" })],
     });
+    expect(dashboard.selectedStudents).toEqual(expect.arrayContaining([
+      expect.objectContaining({ studentId: getFixtures().users.student.studentId, post: "Forward" }),
+      expect.objectContaining({ studentId: getFixtures().users.student.studentId, post: "Captain" }),
+    ]));
     expect(dashboard.attendanceTrend).toHaveLength(7);
     expect(dashboard.attendanceTrend.some((item) => item.markedRows > 0)).toBe(true);
     const statementCount = batchSpy.mock.calls

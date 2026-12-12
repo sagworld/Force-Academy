@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, Check, ClipboardCheck } from "lucide-react";
 import { istDateKey } from "../../../../../../shared/dates.js";
 import { translate } from "../../../shared/i18n/index.js";
@@ -12,7 +12,6 @@ import {
 const attendanceStatuses = [
   ["Present", "P", "p"],
   ["Absent", "A", "a"],
-  ["Late", "La", "late"],
   ["Leave", "L", "l"],
 ];
 
@@ -46,11 +45,13 @@ function errorMessage(error, fallback) {
     : fallback;
 }
 
-export function ClassAttendance({ user, batches = [], onSave, locale }) {
+export function ClassAttendance({ user, courses = [], batches = [], onSave, locale }) {
   const t = (value) => translate(locale, value);
   const today = istDateKey(new Date());
   const currentMonth = today.slice(0, 7);
   const canManageAttendance = user.role === "admin" || user.role === "teacher";
+  const [sessionType, setSessionType] = useState("academy");
+  const [selectedCourseId, setSelectedCourseId] = useState("");
   const [selectedBatchId, setSelectedBatchId] = useState("");
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
   const [selectedDate, setSelectedDate] = useState(today);
@@ -65,11 +66,39 @@ export function ClassAttendance({ user, batches = [], onSave, locale }) {
   const [saveError, setSaveError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
+  const availableCourses = useMemo(() => {
+    const batchCourseIds = new Set(batches.map((batch) => batch.courseId).filter(Boolean));
+    const filtered = courses.filter((course) => batchCourseIds.has(course.id));
+    return filtered.length ? filtered : courses;
+  }, [batches, courses]);
+
+  const filteredBatches = useMemo(() => (
+    selectedCourseId
+      ? batches.filter((batch) => batch.courseId === selectedCourseId)
+      : batches
+  ), [batches, selectedCourseId]);
+
   useEffect(() => {
-    if (canManageAttendance && !batches.some((batch) => batch.id === selectedBatchId)) {
-      setSelectedBatchId(batches[0]?.id ?? "");
+    if (!canManageAttendance) return;
+    if (!availableCourses.length) {
+      setSelectedCourseId("");
+      return;
     }
-  }, [batches, canManageAttendance, selectedBatchId]);
+    if (!availableCourses.some((course) => course.id === selectedCourseId)) {
+      setSelectedCourseId(availableCourses[0].id);
+    }
+  }, [availableCourses, canManageAttendance, selectedCourseId]);
+
+  useEffect(() => {
+    if (!canManageAttendance) return;
+    if (!filteredBatches.length) {
+      setSelectedBatchId("");
+      return;
+    }
+    if (!filteredBatches.some((batch) => batch.id === selectedBatchId)) {
+      setSelectedBatchId(filteredBatches[0].id);
+    }
+  }, [canManageAttendance, filteredBatches, selectedBatchId]);
 
   useEffect(() => {
     let active = true;
@@ -78,16 +107,20 @@ export function ClassAttendance({ user, batches = [], onSave, locale }) {
       setLoadError("");
       try {
         if (canManageAttendance) {
-          if (!selectedBatchId) {
+          if (sessionType === "academy" && !selectedBatchId) {
             setRoster([]);
             setSummary(null);
             return;
           }
           const monthEnd = selectedMonth === currentMonth ? today : lastDayOfMonth(selectedMonth);
           const [nextRoster, nextSummary] = await Promise.all([
-            getAttendanceRoster(selectedBatchId, selectedDate),
+            getAttendanceRoster(selectedBatchId, selectedDate, {
+              sessionType,
+              ...(sessionType === "academy" && selectedCourseId ? { courseId: selectedCourseId } : {}),
+            }),
             getAttendanceSummary({
-              batchId: selectedBatchId,
+              sessionType,
+              ...(sessionType === "academy" ? { batchId: selectedBatchId } : {}),
               from: firstDayOfMonth(selectedMonth),
               to: monthEnd,
             }),
@@ -99,6 +132,7 @@ export function ClassAttendance({ user, batches = [], onSave, locale }) {
         } else {
           const [nextRecords, nextSummary] = await Promise.all([
             getAttendanceList({
+              sessionType,
               from: dateFrom,
               to: dateTo,
               page: 1,
@@ -106,6 +140,7 @@ export function ClassAttendance({ user, batches = [], onSave, locale }) {
               sort: "date:desc",
             }),
             getAttendanceSummary({
+              sessionType,
               studentId: user.studentId,
               from: dateFrom,
               to: dateTo,
@@ -126,7 +161,8 @@ export function ClassAttendance({ user, batches = [], onSave, locale }) {
     return () => { active = false; };
   }, [
     canManageAttendance, currentMonth, dateFrom, dateTo, refreshKey,
-    selectedBatchId, selectedDate, selectedMonth, today, user.studentId,
+    selectedBatchId, selectedCourseId, selectedDate, selectedMonth,
+    sessionType, today, user.studentId,
   ]);
 
   useEffect(() => {
@@ -139,7 +175,6 @@ export function ClassAttendance({ user, batches = [], onSave, locale }) {
   }, [roster]);
 
   const present = Number(summary?.present ?? 0);
-  const late = Number(summary?.late ?? 0);
   const absent = Number(summary?.absent ?? 0);
   const leave = Number(summary?.leave ?? 0);
   const total = Number(summary?.total ?? 0);
@@ -163,7 +198,9 @@ export function ClassAttendance({ user, batches = [], onSave, locale }) {
     }
     setSaveError("");
     try {
-      await onSave(selectedDate, selectedBatchId, marked);
+      await onSave(selectedDate, sessionType === "academy" ? selectedBatchId : null, marked, {
+        sessionType,
+      });
       setRefreshKey((value) => value + 1);
     } catch (error) {
       setSaveError(errorMessage(error, t("Could not save attendance. Please try again.")));
@@ -190,12 +227,19 @@ export function ClassAttendance({ user, batches = [], onSave, locale }) {
         </div>}
     </div>
 
-    <div className="attendance-month-metrics">
-      <div className="metric-card"><div className="metric-top">{t("Present days")}</div><div className="metric-value">{present}</div></div>
-      <div className="metric-card"><div className="metric-top">{t("Late days")}</div><div className="metric-value">{late}</div></div>
-      <div className="metric-card"><div className="metric-top">{t("Absent days")}</div><div className="metric-value">{absent}</div></div>
-      <div className="metric-card"><div className="metric-top">{t("Leave days")}</div><div className="metric-value">{leave}</div></div>
-      <div className="metric-card"><div className="metric-top">{t("Attendance rate")}</div><div className="metric-value">{summary?.percentage === null || summary?.percentage === undefined ? "—" : `${summary.percentage}%`}</div></div>
+    <div className="page-tabs attendance-session-tabs" role="tablist" aria-label={t("Attendance sections")}>
+      {[["academy", "Academy"], ["ground", "Ground"]].map(([tabKey, label]) => (
+        <button
+          key={tabKey}
+          type="button"
+          role="tab"
+          aria-selected={sessionType === tabKey}
+          className={sessionType === tabKey ? "active" : ""}
+          onClick={() => setSessionType(tabKey)}
+        >
+          {t(label)}
+        </button>
+      ))}
     </div>
 
     {loadError && <div className="form-error" role="alert">
@@ -208,7 +252,12 @@ export function ClassAttendance({ user, batches = [], onSave, locale }) {
 
     {canManageAttendance ? <section className="panel attendance-admin-panel">
       <div className="attendance-admin-toolbar">
-        <div><h2>{t("Attendance for")} {formatDate(selectedDate, locale)}</h2></div>
+        <div>
+          <h2>
+            {t(sessionType === "academy" ? "Academy attendance for" : "Ground attendance for")} {formatDate(selectedDate, locale)}
+          </h2>
+          {sessionType === "ground" && <p>{t("All active students")}</p>}
+        </div>
         <div className="attendance-admin-controls">
           <label className="attendance-date-control">
             <CalendarDays size={15} />
@@ -220,22 +269,43 @@ export function ClassAttendance({ user, batches = [], onSave, locale }) {
               onChange={(event) => setSelectedDate(event.target.value)}
             />
           </label>
-          <label className="attendance-session-control"><span>{t("Batch")}</span>
-            <select value={selectedBatchId} onChange={(event) => setSelectedBatchId(event.target.value)}>
-              {batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name || t("Unnamed batch")}</option>)}
-            </select>
-          </label>
+          {sessionType === "academy" && <>
+            <label className="attendance-session-control"><span>{t("Course")}</span>
+              <select value={selectedCourseId} onChange={(event) => setSelectedCourseId(event.target.value)}>
+                {availableCourses.map((course) => (
+                  <option key={course.id} value={course.id}>{course.name || t("Unnamed course")}</option>
+                ))}
+              </select>
+            </label>
+            <label className="attendance-session-control"><span>{t("Batch")}</span>
+              <select value={selectedBatchId} onChange={(event) => setSelectedBatchId(event.target.value)}>
+                {filteredBatches.length
+                  ? filteredBatches.map((batch) => (
+                    <option key={batch.id} value={batch.id}>{batch.name || t("Unnamed batch")}</option>
+                  ))
+                  : <option value="">{t("No batch")}</option>}
+              </select>
+            </label>
+          </>}
         </div>
       </div>
       {user.role === "teacher" && <div className="attendance-month-summary">
         {t("Teachers may edit attendance only within the last 7 days.")}
       </div>}
       <div className="table-scroll"><table className="data-table">
-        <thead><tr><th>{t("Student")}</th><th>{t("Batch")}</th><th>{t("Attendance")}</th></tr></thead>
+        <thead>
+          <tr>
+            <th>{t("Student")}</th>
+            {sessionType === "ground" && <th>{t("Course")}</th>}
+            <th>{t("Batch")}</th>
+            <th>{t("Attendance")}</th>
+          </tr>
+        </thead>
         <tbody>
           {roster.map((student) => <tr key={student.studentId}>
             <td><b>{student.name || t("Unknown student")}</b></td>
-            <td>{batches.find((batch) => batch.id === student.batchId)?.name || "—"}</td>
+            {sessionType === "ground" && <td>{student.courseName || "—"}</td>}
+            <td>{student.batchName || batches.find((batch) => batch.id === student.batchId)?.name || "—"}</td>
             <td><div className="attendance-status-options" role="group" aria-label={`${t("Select attendance status")} — ${student.name || t("Unknown student")}`}>
               {attendanceStatuses.map(([status, abbreviation, style]) => <label
                 key={status}
@@ -254,7 +324,13 @@ export function ClassAttendance({ user, batches = [], onSave, locale }) {
               </label>)}
             </div></td>
           </tr>)}
-          {!loading && roster.length === 0 && <tr><td className="empty-row" colSpan="3">{t("No active students are assigned to this batch.")}</td></tr>}
+          {!loading && roster.length === 0 && <tr>
+            <td className="empty-row" colSpan={sessionType === "ground" ? 4 : 3}>
+              {t(sessionType === "academy"
+                ? "No active students are assigned to this batch."
+                : "No active students found.")}
+            </td>
+          </tr>}
         </tbody>
       </table></div>
       <div className="attendance-save-footer">
@@ -262,7 +338,12 @@ export function ClassAttendance({ user, batches = [], onSave, locale }) {
         <button type="button" className="button button-outline" onClick={markAllPresent} disabled={!roster.length}>
           {t("Mark all present")}
         </button>
-        <button type="button" className="button button-dark" onClick={saveSelectedDate} disabled={!selectedBatchId || loading}>
+        <button
+          type="button"
+          className="button button-dark"
+          onClick={saveSelectedDate}
+          disabled={(sessionType === "academy" && !selectedBatchId) || !roster.length || loading}
+        >
           <Check size={15} />{t("Save attendance")}
         </button>
       </div>
@@ -285,7 +366,7 @@ export function ClassAttendance({ user, batches = [], onSave, locale }) {
 
     {canManageAttendance && <div className="attendance-month-summary">
       <ClipboardCheck size={17} />
-      <span><b>{t("Attendance by month")}</b> · {total} {t("records")} · {present} {t("Present")}, {late} {t("Late")}, {absent} {t("Absent")}, {leave} {t("Leave")} · {summary?.percentage ?? "—"}{summary?.percentage === null || summary?.percentage === undefined ? "" : "%"}</span>
+      <span><b>{t("Attendance by month")}</b> · {total} {t("records")} · {present} {t("Present")}, {absent} {t("Absent")}, {leave} {t("Leave")} · {summary?.percentage ?? "—"}{summary?.percentage === null || summary?.percentage === undefined ? "" : "%"}</span>
     </div>}
   </div>;
 }

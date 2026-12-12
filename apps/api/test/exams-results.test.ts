@@ -39,11 +39,10 @@ async function createScheduledExam(
     { text: "Two plus two?", options: ["3", "4"], correctIndex: 1 },
     { text: "Three plus three?", options: ["6", "7"], correctIndex: 0 },
   ],
-  creator: MatrixActor = actor("admin"),
 ): Promise<string> {
   const fixtures = getFixtures();
   const now = new Date();
-  const created = await request("/api/v1/exams", creator, {
+  const created = await request("/api/v1/exams", actor("admin"), {
     method: "POST",
     body: {
       title: "Geometry test",
@@ -56,12 +55,12 @@ async function createScheduledExam(
   });
   expect(created.status).toBe(201);
   const exam = await data<{ id: string }>(created);
-  const replaced = await request(`/api/v1/exams/${exam.id}/questions`, creator, {
+  const replaced = await request(`/api/v1/exams/${exam.id}/questions`, actor("admin"), {
     method: "PUT",
     body: { questions },
   });
   expect(replaced.status).toBe(200);
-  const scheduled = await request(`/api/v1/exams/${exam.id}/status`, creator, {
+  const scheduled = await request(`/api/v1/exams/${exam.id}/status`, actor("admin"), {
     method: "POST", body: { status: "Scheduled" },
   });
   expect(scheduled.status).toBe(200);
@@ -91,7 +90,159 @@ async function createStudentActor(batchId: string, courseId: string): Promise<Ma
   return { role: "student", userId: id, loginId, cookie: `__Host-vasid=${session.token}` };
 }
 
+async function createPendingPrimeExam(batchId = getFixtures().batchId): Promise<string> {
+  const examId = prefixedUlid("exm");
+  const now = new Date();
+  const scheduledAt = new Date(now.getTime() + 60 * 60_000).toISOString();
+  const closesAt = new Date(now.getTime() + 2 * 60 * 60_000).toISOString();
+  const fixtures = getFixtures();
+  await database.batch([
+    database.prepare(
+      `INSERT INTO exams
+       (id, title, subject, description, scheduled_at, closes_at, duration_minutes,
+        status, attachment_file_id, created_by, archived_at, created_at, updated_at)
+       VALUES (?, 'Prime algebra paper', 'Mathematics', NULL, ?, ?, 45, 'Draft',
+        NULL, ?, NULL, ?, ?)`,
+    ).bind(examId, scheduledAt, closesAt, fixtures.users.admin.id, now.toISOString(), now.toISOString()),
+    database.prepare(
+      "INSERT INTO exam_batches (exam_id, batch_id) VALUES (?, ?)",
+    ).bind(examId, batchId),
+    database.prepare(
+      `INSERT INTO exam_questions
+       (id, exam_id, position, text, options, correct_index, created_at)
+       VALUES (?, ?, 1, 'Two plus two?', '["3","4"]', 1, ?)`,
+    ).bind(prefixedUlid("que"), examId, now.toISOString()),
+    database.prepare(
+      `INSERT INTO exam_approval_requests
+       (exam_id, external_id, payload_hash, status, created_at, updated_at)
+       VALUES (?, ?, 'test-hash', 'Pending', ?, ?)`,
+    ).bind(examId, prefixedUlid("exr"), now.toISOString(), now.toISOString()),
+  ]);
+  return examId;
+}
+
 describe("B7 exams, attempts, and results APIs", () => {
+  it("allows only admins to create new examinations", async () => {
+    const now = new Date();
+    const body = {
+      title: "Admin-created exam",
+      subject: "Mathematics",
+      scheduledAt: new Date(now.getTime() + 60 * 60_000).toISOString(),
+      durationMinutes: 45,
+      batchIds: [getFixtures().batchId],
+    };
+    await expectRoleMatrix(getFixtures().actors, {
+      unauthenticated: 401, admin: 201, teacher: 403, student: 403,
+    }, (who) => request("/api/v1/exams", who, {
+      method: "POST",
+      ...(who.role === "admin" ? { body } : {}),
+    }));
+  });
+
+  it("keeps Prime papers hidden from students until an assigned academy teacher approves", async () => {
+    const examId = await createPendingPrimeExam();
+    const queued = await request("/api/v1/exams/approval-queue", actor("teacher"));
+    expect(queued.status).toBe(200);
+    const approvals = await data<Array<{ id: string; questions: Array<{ correctIndex: number }> }>>(queued);
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toMatchObject({
+      id: examId,
+      questions: [expect.objectContaining({ correctIndex: 1 })],
+    });
+
+    const beforeApproval = await data<Array<{ id: string }>>(
+      await request("/api/v1/exams", actor("student")),
+    );
+    expect(beforeApproval.some((exam) => exam.id === examId)).toBe(false);
+
+    const approved = await request(`/api/v1/exams/${examId}/approval`, actor("teacher"), {
+      method: "POST",
+      body: { status: "Approved" },
+    });
+    expect(approved.status).toBe(200);
+    expect(await database.prepare(
+      "SELECT e.status, ar.status AS approvalStatus FROM exams e JOIN exam_approval_requests ar ON ar.exam_id = e.id WHERE e.id = ?",
+    ).bind(examId).first()).toMatchObject({ status: "Scheduled", approvalStatus: "Approved" });
+    const afterApproval = await data<Array<{ id: string }>>(
+      await request("/api/v1/exams", actor("student")),
+    );
+    expect(afterApproval.some((exam) => exam.id === examId)).toBe(true);
+    expect((await request(`/api/v1/exams/${examId}/start`, actor("student"), {
+      method: "POST",
+    })).status).toBe(404);
+  });
+
+  it("does not expose or approve Prime papers assigned to another teacher's batch", async () => {
+    const now = new Date().toISOString();
+    const otherTrainerId = prefixedUlid("trn");
+    const otherBatchId = prefixedUlid("bat");
+    await database.batch([
+      database.prepare(
+        `INSERT INTO trainers
+         (id, name, specialization, role_title, status, color, created_at, updated_at)
+         VALUES (?, 'Other teacher', 'fixture', 'fixture', 'On duty', '#654321', ?, ?)`,
+      ).bind(otherTrainerId, now, now),
+      database.prepare(
+        `INSERT INTO batches
+         (id, name, course_id, trainer_id, schedule_text, created_at, updated_at)
+         VALUES (?, 'Other batch', ?, ?, 'fixture schedule', ?, ?)`,
+      ).bind(otherBatchId, getFixtures().courseId, otherTrainerId, now, now),
+    ]);
+    const examId = await createPendingPrimeExam(otherBatchId);
+    expect(await data<unknown[]>(
+      await request("/api/v1/exams/approval-queue", actor("teacher")),
+    )).toHaveLength(0);
+    const rejected = await request(`/api/v1/exams/${examId}/approval`, actor("teacher"), {
+      method: "POST",
+      body: { status: "Approved" },
+    });
+    expect(rejected.status).toBe(404);
+  });
+
+  it("authenticates the academy connector and makes exam receipt idempotent", async () => {
+    const token = "vitest+only/academy=connector-token-32-characters";
+    const externalId = prefixedUlid("exr");
+    const now = new Date();
+    const payload = {
+      externalId,
+      title: "Transferred algebra paper",
+      subject: "Mathematics",
+      description: null,
+      scheduledAt: new Date(now.getTime() - 60_000).toISOString(),
+      closesAt: new Date(now.getTime() + 60 * 60_000).toISOString(),
+      durationMinutes: 45,
+      batchIds: [getFixtures().batchId],
+      questions: [{ text: "Two plus two?", options: ["3", "4"], correctIndex: 1 }],
+    };
+    const unauthorized = await SELF.fetch(`${testOrigin}/api/v1/connector/batches`);
+    expect(unauthorized.status).toBe(401);
+    const receive = () => SELF.fetch(`${testOrigin}/api/v1/connector/exams`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const created = await receive();
+    expect(created.status).toBe(201);
+    const first = await data<{ examId: string; status: string }>(created);
+    expect(first.status).toBe("Pending");
+    const bypassApproval = await request(`/api/v1/exams/${first.examId}/status`, actor("admin"), {
+      method: "POST",
+      body: { status: "Scheduled" },
+    });
+    expect(bypassApproval.status).toBe(409);
+    const retried = await receive();
+    expect(retried.status).toBe(200);
+    expect(await data<{ examId: string }>(retried)).toMatchObject({ examId: first.examId });
+    expect(await database.prepare("SELECT COUNT(*) AS count FROM exams WHERE id = ?")
+      .bind(first.examId).first()).toMatchObject({ count: 1 });
+    const changed = await SELF.fetch(`${testOrigin}/api/v1/connector/exams`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ...payload, title: "Changed after send" }),
+    });
+    expect(changed.status).toBe(409);
+  });
+
   it("limits exam visibility and never returns answer keys to students", async () => {
     const examId = await createScheduledExam();
     const student = actor("student");
@@ -313,7 +464,9 @@ describe("B7 exams, attempts, and results APIs", () => {
   });
 
   it("allows an assigned teacher to manage their own exams but hides them from another teacher", async () => {
-    const examId = await createScheduledExam(undefined, actor("teacher"));
+    const examId = await createScheduledExam();
+    await database.prepare("UPDATE exams SET created_by = ? WHERE id = ?")
+      .bind(getFixtures().users.teacher.id, examId).run();
     expect((await request(`/api/v1/exams/${examId}`, actor("teacher"))).status).toBe(200);
     expect((await request(`/api/v1/exams/${examId}`, actor("admin"))).status).toBe(200);
     const list = await data<Array<{ id: string }>>(await request("/api/v1/exams", actor("teacher")));

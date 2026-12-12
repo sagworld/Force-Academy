@@ -5,6 +5,7 @@ export const USE_MOCK = false;
 
 export async function getAcademyProfilesForUser(user) {
   if (!user) return [];
+  if (user.role === "prime") return [];
   const response = await apiClient.get("academy-profile");
   const profile = response?.data ?? response;
   return profile ? [academyProfileMapper.fromApi(profile)] : [];
@@ -26,6 +27,9 @@ export async function updateAcademyProfile(_id, record) {
     phone: record.phone,
     email: record.email,
   };
+  if (Object.prototype.hasOwnProperty.call(record, "instagramId")) {
+    body.instagramId = record.instagramId ?? "";
+  }
   if (Object.prototype.hasOwnProperty.call(record, "logoFileId")) {
     body.logoFileId = record.logoFileId;
   }
@@ -37,4 +41,18 @@ export async function updateAcademyProfile(_id, record) {
     window.dispatchEvent(new Event("academy-profile-updated"));
   }
   return response?.data ?? response;
+}
+
+export async function generatePrimeConnectorCode() {
+  const response = await apiClient.post("connector/invitations", {});
+  const result = response?.data ?? response;
+  if (
+    !result ||
+    typeof result.code !== "string" ||
+    typeof result.academyName !== "string" ||
+    typeof result.expiresAt !== "string"
+  ) {
+    throw new Error("Academy connector invitation response is invalid.");
+  }
+  return result;
 }

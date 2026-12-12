@@ -403,4 +403,66 @@ describe("B4 attendance APIs", () => {
     ).bind(date).first<{ count: number }>();
     expect(retained?.count).toBe(2);
   });
+
+  it("tracks academy and ground attendance separately across all active students", async () => {
+    const fixtures = getFixtures();
+    const admin = actorFor("admin");
+    const studentId = fixtures.users.student.studentId!;
+    const secondStudentId = fixtures.target.studentId!;
+    const date = today();
+    const otherBatchId = prefixedUlid("bat");
+    const now = new Date().toISOString();
+    await database.batch([
+      database.prepare(
+        `INSERT INTO batches
+         (id, name, course_id, trainer_id, schedule_text, created_at, updated_at)
+         VALUES (?, ?, ?, NULL, 'evening schedule', ?, ?)`,
+      ).bind(otherBatchId, `Ground batch ${crypto.randomUUID()}`, fixtures.courseId, now, now),
+      database.prepare("UPDATE students SET batch_id = ? WHERE id = ?")
+        .bind(otherBatchId, secondStudentId),
+    ]);
+
+    const academySave = await save(admin, fixtures.batchId, date, [
+      { studentId, status: "Present" },
+    ]);
+    expect(academySave.status).toBe(200);
+
+    const groundRosterResponse = await apiRequest(
+      `/api/v1/attendance/roster?sessionType=ground&date=${date}`,
+      admin,
+    );
+    expect(groundRosterResponse.status).toBe(200);
+    const groundRoster = await responseData<Array<{ studentId: string; attendanceStatus: string | null }>>(
+      groundRosterResponse,
+    );
+    expect(groundRoster.map((row) => row.studentId)).toEqual(
+      expect.arrayContaining([studentId, secondStudentId]),
+    );
+    expect(groundRoster.find((row) => row.studentId === studentId)?.attendanceStatus).toBeNull();
+
+    const groundSave = await apiRequest("/api/v1/attendance/batch-save", admin, {
+      method: "POST",
+      body: {
+        sessionType: "ground",
+        batchId: null,
+        date,
+        records: [
+          { studentId, status: "Absent" },
+          { studentId: secondStudentId, status: "Leave" },
+        ],
+      },
+    });
+    expect(groundSave.status).toBe(200);
+
+    const academySummary = await responseData(await apiRequest(
+      `/api/v1/attendance/summary?sessionType=academy&studentId=${studentId}&from=${date}&to=${date}`,
+      admin,
+    ));
+    const groundSummary = await responseData(await apiRequest(
+      `/api/v1/attendance/summary?sessionType=ground&studentId=${studentId}&from=${date}&to=${date}`,
+      admin,
+    ));
+    expect(academySummary).toMatchObject({ present: 1, absent: 0, leave: 0, total: 1 });
+    expect(groundSummary).toMatchObject({ present: 0, absent: 1, leave: 0, total: 1 });
+  });
 });

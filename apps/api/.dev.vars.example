@@ -1,2 +1,5 @@
 APP_ORIGIN=http://localhost:5173
+APP_MODE=academy
 # Set a private local PEPPER in apps/api/.dev.vars before running the Worker.
+# Set ACADEMY_CONNECTOR_TOKEN only for a local academy connector.
+# Set CONNECTOR_ENCRYPTION_KEY only for a local Prime portal.

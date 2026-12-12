@@ -28,14 +28,15 @@ apps/web/src/
 | Route | Page / feature | Allowed roles |
 |---|---|---|
 | `/login` | `auth/pages/LoginPage` | Public |
+| `/paper-setting` | `examinations/pages/PrimePaperSettingPage` | prime |
 | `/dashboard` | `dashboard/pages/DashboardPage` | admin, teacher, student |
 | `/notices` | `notices/pages/NoticeBoardPage` | admin, teacher, student |
 | `/academy-profile` | `academy-profile/pages/AcademyProfilePage` | admin |
-| `/courses` | `courses/pages/CoursesPage` | admin |
+| `/courses-batches` | `courses/pages/CoursesPage` | admin, student |
+| `/courses`, `/batches` | Redirect to `/courses-batches` | admin, student |
 | `/students` | `students/pages/StudentsPage` | admin, teacher, student |
 | `/students/:id` | `students/pages/StudentDetailPage` | admin |
 | `/admissions` | `admissions/pages/AdmissionsPage` | admin |
-| `/batches` | `batches/pages/BatchesPage` | admin, teacher, student |
 | `/attendance` | `attendance/pages/AttendancePage` | admin, teacher, student |
 | `/ground-management` | `ground-management/pages/GroundManagementPage` (daily training and facilities) | admin, teacher, student |
 | `/fees` | `fees/pages/FeesPage` | admin, student |
@@ -53,6 +54,8 @@ The central router is `apps/web/src/app/router.jsx`. Route pages are lazy-loaded
 Feature page → feature hook → async feature service → mapper → shared reactive mock storage (or API client when that feature's `USE_MOCK` is false). Courses, trainers, batches, students, notices, facilities, and timetable now use the same-origin API. Their lists send server-side search, filters, sorting, and pagination; related entities are submitted by ID and joined display names come from API DTOs. Authorization and record scoping stay in the API policy layer rather than being repeated in these feature services. Students and trainers receive one-time credentials in a transient share modal; the client does not persist them.
 
 Admissions now use the admin-only API, including server-side search, filtering, sorting, and pagination. Application edits only change the application. The explicit approval endpoint atomically creates the student and login, links the application, and creates a fee plan when a positive fee was entered. Duplicate detection is advisory; an admin can explicitly force approval to create a separate student. Attendance uses the API for roster marking, scoped history, and summaries; batch saves upsert records without replacing the retained localStorage attendance data. Fee plans, payments, summaries, overviews, receipt data, and payment lifecycle operations use the fees API. The fee mapper is the only boundary converting API paise values to/from rupees; receipt PDFs are generated in the browser from the API receipt response. Legacy payment and student-fee values remain in localStorage for B9 but are no longer read by fee services. Notes, file uploads, and downloads use the API; the private `FILES` R2 bucket is only accessed through authenticated API routes except for the active public academy logo endpoint. Academy logos, fee QR images, and student photos attach through validated file IDs. The legacy `veer-academy-notes` IndexedDB database and old localStorage note data are retained for B9 but are no longer read or written by the notes feature. Exams, attempts, and results use the API; exam scoring, attempt deadlines, rank, percentile, and publication state are server-owned. Legacy localStorage examination/result records remain intact for B9 but are no longer read by migrated feature services. Ground logs and targets use the ground API; shared analysis is server-computed, and students have read-only access to their own logs. The dashboard reads one role-scoped API endpoint rather than composing data across feature services. Retained legacy localStorage and IndexedDB data remains available for B9 export; migrated features do not read it.
+
+Prime paper setting is a separate portal mode with its own D1 database and Prime-only login scope. The Prime Worker sends exam papers over per-academy bearer-token connectors; each academy receives the paper in its own D1 as a Draft approval request. Only an academy admin or a teacher assigned to all selected batches can approve it, and approval is what changes it to Scheduled for student visibility. Connector tokens are encrypted in the Prime database and never copied into browser storage or audit details.
 
 `apps/web/src/shared/storage/localStore.js` keeps a snapshot and synchronous `subscribe`/`getDataSnapshot` primitives required by `useSyncExternalStore`; mutations notify subscribers, including cross-tab `storage` events. Feature hooks consume service-provided subscription methods rather than importing storage. Auth and locale preference persistence also go through services. Existing legacy admissions and attendance data remains untouched in localStorage for the B9 export and is no longer read by those feature services.
 

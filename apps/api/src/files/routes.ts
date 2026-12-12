@@ -178,18 +178,23 @@ async function fileAccessAllowed(
     return Boolean(row);
   }
   if (file.purpose === "student_photo") {
-    const scope = user.role === "admin"
-      ? "1 = 1"
-      : user.role === "teacher"
-        ? `s.batch_id IN (SELECT id FROM batches WHERE trainer_id = ? AND archived_at IS NULL)`
-        : "s.id = ?";
+    if (user.role === "admin") {
+      const row = await database.prepare(
+        `SELECT id FROM students WHERE photo_file_id = ?
+         UNION ALL
+         SELECT id FROM admissions WHERE photo_file_id = ?
+         LIMIT 1`,
+      ).bind(file.id, file.id).first<{ id: string }>();
+      return Boolean(row);
+    }
+    const scope = user.role === "teacher"
+      ? `s.batch_id IN (SELECT id FROM batches WHERE trainer_id = ? AND archived_at IS NULL)`
+      : "s.id = ?";
     const statement = database.prepare(
       `SELECT s.id FROM students AS s WHERE s.photo_file_id = ? AND ${scope} LIMIT 1`,
     );
-    const row = user.role === "admin"
-      ? await statement.bind(file.id).first<{ id: string }>()
-      : await statement.bind(file.id, user.role === "teacher" ? user.trainerId : user.studentId)
-        .first<{ id: string }>();
+    const actorId = user.role === "teacher" ? user.trainerId : user.studentId;
+    const row = await statement.bind(file.id, actorId).first<{ id: string }>();
     return Boolean(row);
   }
   return false;

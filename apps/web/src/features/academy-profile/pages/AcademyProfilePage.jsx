@@ -5,6 +5,7 @@ import { translate } from "../../../shared/i18n/index.js";
 import useAcademyProfile from "../hooks/useAcademyProfile.js";
 import { updateAcademyProfile } from "../services/academyProfileService.js";
 import { getFileContentUrl, uploadFile } from "../../../services/fileService.js";
+import PrimeConnectorCodePanel from "../components/PrimeConnectorCodePanel.jsx";
 
 const emptyProfile = {
   name: "",
@@ -12,6 +13,7 @@ const emptyProfile = {
   address: "",
   phone: "",
   email: "",
+  instagramId: "",
 };
 
 export default function AcademyProfilePage() {
@@ -35,6 +37,7 @@ export default function AcademyProfilePage() {
       address: profile.address ?? "",
       phone: profile.phone ?? "",
       email: profile.email ?? "",
+      instagramId: profile.instagramId ?? "",
     });
     setLogoFileId(profile.logoFileId ?? null);
   }, [profile]);
@@ -55,21 +58,21 @@ export default function AcademyProfilePage() {
     } finally {
       setSaving(false);
     }
+  }
 
-    async function uploadLogo(event) {
-      const file = event.currentTarget.files?.[0];
-      event.currentTarget.value = "";
-      if (!file) return;
-      setUploadingLogo(true);
-      setError("");
-      try {
-        const uploaded = await uploadFile(file, "logo");
-        setLogoFileId(uploaded.id);
-      } catch (caughtError) {
-        setError(caughtError instanceof Error ? caughtError.message : t("Could not upload the academy logo."));
-      } finally {
-        setUploadingLogo(false);
-      }
+  async function uploadLogo(event) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    setUploadingLogo(true);
+    setError("");
+    try {
+      const uploaded = await uploadFile(file, "logo");
+      setLogoFileId(uploaded.id);
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : t("Could not upload the academy logo."));
+    } finally {
+      setUploadingLogo(false);
     }
   }
 
@@ -111,6 +114,9 @@ export default function AcademyProfilePage() {
           <label className="field-label">{t("Email")}
             <input type="email" maxLength={254} value={form.email} disabled={!canEdit} onChange={(event) => setForm((value) => ({ ...value, email: event.target.value }))} required />
           </label>
+          <label className="field-label">{t("Instagram ID")}
+            <input maxLength={120} placeholder="@academy_official" value={form.instagramId} disabled={!canEdit} onChange={(event) => setForm((value) => ({ ...value, instagramId: event.target.value }))} />
+          </label>
           <label className="field-label">{t("Academy logo")}
             <input type="file" accept=".png,.jpg,.jpeg,.webp,.gif,image/png,image/jpeg,image/webp,image/gif" disabled={!canEdit || uploadingLogo || saving} onChange={uploadLogo} />
             <span>{t("PNG, JPEG, WEBP, or GIF; maximum 1 MB.")}</span>
@@ -130,5 +136,6 @@ export default function AcademyProfilePage() {
         </div>}
       </form>
     </section>
+    {canEdit && <PrimeConnectorCodePanel academyCode={profile.academyCode} />}
   </div>;
 }

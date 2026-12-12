@@ -6,16 +6,23 @@ import { useAuth } from "../../../app/providers/AuthContext.jsx";
 import { useUI } from "../../../app/providers/UIContext.jsx";
 import useCollection from "../../../shared/hooks/useCollection.js";
 import usePageNavigation from "../../../shared/hooks/usePageNavigation.js";
-import { useStudent, CourseStudentsModal, resetStudentPassword } from "../../students/index.js";
-import { approveAdmission } from "../../admissions/index.js";
+import {
+  useStudent,
+  StudentOverviewModal,
+  StudentAttendanceModal,
+  CourseStudentsModal,
+  resetStudentPassword,
+  downloadStudentProgressReport,
+} from "../../students/index.js";
+import { approveAdmission, getAdmissionById, unapproveAdmission } from "../../admissions/index.js";
 import { useBatch } from "../../batches/index.js";
 import { useTrainer, resetTrainerPassword } from "../../trainers/index.js";
 import { useCourse } from "../../courses/index.js";
 import { ExaminationModal } from "../../examinations/index.js";
-import { getFeeSummary } from "../../fees/index.js";
 import { DataPage } from "./DataPage.jsx";
 import { RecordModal } from "./RecordModal.jsx";
 import { CredentialsModal } from "./CredentialsModal.jsx";
+import { istDateKey } from "../../../../../../shared/dates.js";
 
 const LOOKUP_QUERY = { page: 1, pageSize: 100 };
 const API_BACKED_PAGES = new Set([
@@ -24,7 +31,7 @@ const API_BACKED_PAGES = new Set([
 ]);
 const ARCHIVABLE_PAGES = new Set(["Courses", "Students", "Teachers & Trainers", "Batches & Classes"]);
 
-export default function FeatureCrudPage({ page, service }) {
+export default function FeatureCrudPage({ page, service, CreateFlow, academyProfile }) {
   const { user } = useAuth();
   const { locale, search, setSearch, setToast } = useUI();
   const navigate = useNavigate();
@@ -33,15 +40,20 @@ export default function FeatureCrudPage({ page, service }) {
   const [filter, setFilter] = useState("All records");
   const [currentPage, setCurrentPage] = useState(1);
   const [showArchived, setShowArchived] = useState(false);
+  const currentReportMonth = istDateKey(new Date()).slice(0, 7);
+  const [reportMonth, setReportMonth] = useState(currentReportMonth);
   const [recordModal, setRecordModal] = useState(null);
+  const [createFlowOpen, setCreateFlowOpen] = useState(false);
+  const [printApplication, setPrintApplication] = useState(null);
+  const [printingAdmissionId, setPrintingAdmissionId] = useState(null);
+  const [downloadingProgressId, setDownloadingProgressId] = useState(null);
+  const [processingAdmissionId, setProcessingAdmissionId] = useState(null);
   const [approvalConflict, setApprovalConflict] = useState(null);
   const [courseOverview, setCourseOverview] = useState(null);
+  const [studentOverview, setStudentOverview] = useState(null);
+  const [attendanceStudent, setAttendanceStudent] = useState(null);
   const [credentials, setCredentials] = useState(null);
   const [navigateAfterCredentials, setNavigateAfterCredentials] = useState(false);
-  const [feeSummaries, setFeeSummaries] = useState({});
-  const [feeSummaryLoading, setFeeSummaryLoading] = useState(false);
-  const [feeSummaryError, setFeeSummaryError] = useState(null);
-  const [feeSummaryRetry, setFeeSummaryRetry] = useState(0);
   const pageSize = 5;
   const apiBacked = API_BACKED_PAGES.has(page);
   const archiveable = ARCHIVABLE_PAGES.has(page);
@@ -63,12 +75,10 @@ export default function FeatureCrudPage({ page, service }) {
   const { data: batches } = batchesState;
   const { data: trainers } = trainersState;
   const { data: courses } = coursesState;
-  const feeSummaryStudentIds = page === "Students" && user.role === "admin"
-    ? records.map((record) => record.id).join(",")
-    : "";
   const dependencies = [studentsState, batchesState, trainersState, coursesState];
-  const loading = recordsState.loading || dependencies.some((state) => state.loading) || feeSummaryLoading;
-  const error = recordsState.error || dependencies.find((state) => state.error)?.error || feeSummaryError;
+  const loading = recordsState.loading || dependencies.some((state) => state.loading);
+  const error = recordsState.error || dependencies.find((state) => state.error)?.error;
+  const createOnlyNotice = page === "Notice Board" && user.role === "teacher";
   const writable = apiBacked
     ? user.role === "admin"
     : roleWritePages[user.role]?.includes(page);
@@ -77,44 +87,36 @@ export default function FeatureCrudPage({ page, service }) {
     setCurrentPage(1);
   }, [search, filter, showArchived]);
 
-  useEffect(() => {
-    if (!feeSummaryStudentIds) {
-      setFeeSummaries({});
-      setFeeSummaryError(null);
-      setFeeSummaryLoading(false);
-      return undefined;
-    }
-
-    let active = true;
-    const studentIds = feeSummaryStudentIds.split(",");
-    setFeeSummaryLoading(true);
-    setFeeSummaryError(null);
-    Promise.all(studentIds.map(async (studentId) => [
-      studentId,
-      await getFeeSummary(studentId),
-    ])).then((entries) => {
-      if (active) setFeeSummaries(Object.fromEntries(entries));
-    }).catch((caughtError) => {
-      if (active) setFeeSummaryError(caughtError);
-    }).finally(() => {
-      if (active) setFeeSummaryLoading(false);
-    });
-
-    return () => { active = false; };
-  }, [feeSummaryStudentIds, feeSummaryRetry]);
-
   async function saveRecord(record, options = {}) {
-    if (!writable) {
+    if (!writable && !(createOnlyNotice && !recordModal.record)) {
       setToast(t("You do not have permission to change this record."));
       return;
     }
 
     try {
+      if (page === "Admissions" && record.status === "Approved" && recordModal.record) {
+        const updated = await service.update(recordModal.record.id, {
+          ...record,
+          status: "Reviewing",
+        }, options);
+        try {
+          await approveRecord(updated, false, true);
+          setRecordModal(null);
+        } catch (approveError) {
+          setRecordModal({ record: updated });
+          await recordsState.refresh();
+          throw approveError;
+        }
+        return;
+      }
       const saved = recordModal.record
         ? await service.update(recordModal.record.id, record, options)
         : await service.create(record, options);
       setRecordModal(null);
-      await recordsState.refresh();
+      await Promise.all([
+        recordsState.refresh(),
+        ...(page === "Teachers & Trainers" ? [batchesState.refresh()] : []),
+      ]);
       if (saved?.credentials) setCredentials(saved.credentials);
       setToast(t(recordModal.record ? "Record updated successfully." : "New record added successfully."));
     } catch (caughtError) {
@@ -123,24 +125,66 @@ export default function FeatureCrudPage({ page, service }) {
     }
   }
 
-  async function approveRecord(record, force = false) {
+  async function saveFromCreateFlow(record) {
+    if (!writable) throw new Error(t("You do not have permission to change this record."));
+    const saved = await service.create(record);
+    await recordsState.refresh();
+    setToast(t("New application added successfully."));
+    return saved;
+  }
+
+  async function approveRecord(record, force = false, throwOnError = false) {
+    setProcessingAdmissionId(record.id);
     try {
       const result = await approveAdmission(record.id, { force });
       setApprovalConflict(null);
-      await recordsState.refresh();
+      await Promise.all([recordsState.refresh(), studentsState.refresh()]);
       if (result?.credentials) {
+        setToast(t("Application approved and moved to Student directory."));
         setCredentials(result.credentials);
         setNavigateAfterCredentials(true);
       } else {
         setToast(t("Student already created"));
       }
+      return true;
     } catch (caughtError) {
       if (!force && caughtError?.status === 409
         && caughtError?.details?.possibleDuplicateStudentId) {
+        await recordsState.refresh();
         setApprovalConflict({ record, error: caughtError });
-        return;
+        return false;
       }
+      if (throwOnError) throw caughtError;
       setToast(caughtError?.message || t("Could not approve this application. Please try again."));
+      return false;
+    } finally {
+      setProcessingAdmissionId(null);
+    }
+  }
+
+  async function unapproveRecord(record) {
+    setProcessingAdmissionId(record.id);
+    try {
+      await unapproveAdmission(record.id);
+      setFilter("All records");
+      setToast(t("Application returned to review; student account archived."));
+    } catch (caughtError) {
+      setToast(caughtError?.message || t("Could not unapprove this application. Please try again."));
+    } finally {
+      setProcessingAdmissionId(null);
+    }
+  }
+
+  async function openAdmissionPrint(record) {
+    setPrintingAdmissionId(record.id);
+    try {
+      const application = await getAdmissionById(record.id, { user });
+      if (!application) throw new Error(t("Could not load this application for printing."));
+      setPrintApplication(application);
+    } catch (caughtError) {
+      setToast(caughtError?.message || t("Could not load this application for printing."));
+    } finally {
+      setPrintingAdmissionId(null);
     }
   }
 
@@ -189,6 +233,23 @@ export default function FeatureCrudPage({ page, service }) {
     }
   }
 
+  async function downloadProgressReport(student, month) {
+    if (!month) {
+      setToast(t("Please select a month for the progress report."));
+      return;
+    }
+    setDownloadingProgressId(student.id);
+    try {
+      await downloadStudentProgressReport(student, user, academyProfile, month);
+      setToast(t("Student progress PDF downloaded."));
+    } catch (caughtError) {
+      console.error("Could not download student progress PDF.", caughtError);
+      setToast(caughtError?.message || t("Could not download student progress PDF."));
+    } finally {
+      setDownloadingProgressId(null);
+    }
+  }
+
   function closeCredentials() {
     setCredentials(null);
     if (navigateAfterCredentials) {
@@ -208,10 +269,7 @@ export default function FeatureCrudPage({ page, service }) {
       <button
         type="button"
         className="button button-outline"
-        onClick={() => {
-          if (feeSummaryError) setFeeSummaryRetry((attempt) => attempt + 1);
-          return Promise.all([recordsState.refresh(), ...dependencies.map((state) => state.refresh())]);
-        }}
+        onClick={() => Promise.all([recordsState.refresh(), ...dependencies.map((state) => state.refresh())])}
       >
         {t("Retry")}
       </button>
@@ -223,12 +281,8 @@ export default function FeatureCrudPage({ page, service }) {
     <DataPage
       page={page}
       canWrite={writable}
-      records={page === "Students" && user.role === "admin"
-        ? records.map((record) => ({
-          ...record,
-          feeStatus: feeSummaries[record.id]?.feeStatus || "—",
-        }))
-        : records}
+      canAdd={writable || createOnlyNotice}
+      records={records}
       total={total}
       summaryRecords={unfilteredData}
       summary={summary}
@@ -244,23 +298,49 @@ export default function FeatureCrudPage({ page, service }) {
       serverSide
       search={search}
       setSearch={setSearch}
-      showArchived={archiveable && user.role === "admin" ? showArchived : undefined}
-      onToggleArchived={archiveable && user.role === "admin" ? setShowArchived : undefined}
-      onAdd={() => setRecordModal({ record: null })}
+      showArchived={archiveable && page !== "Teachers & Trainers" && user.role === "admin" ? showArchived : undefined}
+      onToggleArchived={archiveable && !["Students", "Teachers & Trainers"].includes(page) && user.role === "admin" ? setShowArchived : undefined}
+      isArchivable={archiveable}
+      onAdd={() => CreateFlow
+        ? setCreateFlowOpen(true)
+        : setRecordModal({ record: null })}
       onEdit={(record) => setRecordModal({ record })}
       onDelete={deleteRecord}
       onApprove={page === "Admissions" ? (record) => approveRecord(record) : undefined}
+      onUnapprove={page === "Admissions" ? unapproveRecord : undefined}
+      processingAdmissionId={processingAdmissionId}
+      onPrint={page === "Admissions" ? openAdmissionPrint : undefined}
+      printingAdmissionId={printingAdmissionId}
       onRestore={restoreRecord}
       onResetPassword={["Students", "Teachers & Trainers"].includes(page) ? resetPassword : undefined}
       onAction={() => setRecordModal({ record: null })}
       onExport={exportReport}
-      onView={(student) => navigate(`/students/${student.id}`)}
+      onView={(student) => setStudentOverview({ student, tab: "basic" })}
+      onViewAcademic={(student) => setStudentOverview({ student, tab: "academic" })}
+      onViewAttendance={(student) => setAttendanceStudent(student)}
+      onDownloadProgress={page === "Students" ? downloadProgressReport : undefined}
+      downloadingProgressId={downloadingProgressId}
+      reportMonth={page === "Students" ? reportMonth : undefined}
+      onReportMonthChange={page === "Students" ? setReportMonth : undefined}
+      maxReportMonth={page === "Students" ? currentReportMonth : undefined}
       onViewStudent={(studentId) => navigate(`/students/${studentId}`)}
       onCourse={(course) => setCourseOverview(course)}
       onReceipt={() => {}}
       locale={locale}
     />
-    {recordModal && writable && (page === "Examinations"
+    {CreateFlow && writable && (createFlowOpen || printApplication) && <CreateFlow
+      courses={courses}
+      batches={batches}
+      academyProfile={academyProfile}
+      initialApplication={printApplication}
+      onClose={() => {
+        setCreateFlowOpen(false);
+        setPrintApplication(null);
+      }}
+      onSave={saveFromCreateFlow}
+      locale={locale}
+    />}
+    {recordModal && (writable || createOnlyNotice) && (page === "Examinations"
       ? <ExaminationModal
         record={recordModal.record}
         batches={batches}
@@ -276,6 +356,7 @@ export default function FeatureCrudPage({ page, service }) {
         trainers={trainers}
         courses={courses}
         canForce={user.role === "admin"}
+        user={user}
         onClose={() => setRecordModal(null)}
         onSave={saveRecord}
         locale={locale}
@@ -284,6 +365,18 @@ export default function FeatureCrudPage({ page, service }) {
       course={courseOverview}
       students={students}
       onClose={() => setCourseOverview(null)}
+      locale={locale}
+    />}
+    {studentOverview && <StudentOverviewModal
+      student={studentOverview.student}
+      initialTab={studentOverview.tab}
+      user={user}
+      onClose={() => setStudentOverview(null)}
+      locale={locale}
+    />}
+    {attendanceStudent && <StudentAttendanceModal
+      student={attendanceStudent}
+      onClose={() => setAttendanceStudent(null)}
       locale={locale}
     />}
     {credentials && <CredentialsModal credentials={credentials} onClose={closeCredentials} locale={locale} />}

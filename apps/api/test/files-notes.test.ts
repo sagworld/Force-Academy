@@ -242,8 +242,8 @@ describe("B6 private file storage and notes APIs", () => {
 
   it("allows exam attachment downloads only for admins, owning teachers, and eligible attempts", async () => {
     const fixtures = getFixtures();
-    const attachment = await upload(pdfFile("exam.pdf"), "exam_attachment", actor("teacher"));
-    const created = await apiRequest("/api/v1/exams", actor("teacher"), {
+    const attachment = await upload(pdfFile("exam.pdf"), "exam_attachment", actor("admin"));
+    const created = await apiRequest("/api/v1/exams", actor("admin"), {
       method: "POST",
       body: {
         title: "Attachment scope exam",
@@ -257,6 +257,8 @@ describe("B6 private file storage and notes APIs", () => {
     });
     expect(created.status).toBe(201);
     const exam = await responseData<{ id: string }>(created);
+    await database.prepare("UPDATE exams SET created_by = ? WHERE id = ?")
+      .bind(getFixtures().users.teacher.id, exam.id).run();
     expect((await apiRequest(`/api/v1/exams/${exam.id}/questions`, actor("teacher"), {
       method: "PUT",
       body: { questions: [{ text: "Question?", options: ["A", "B"], correctIndex: 0 }] },

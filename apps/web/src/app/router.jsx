@@ -17,7 +17,6 @@ const CoursesPage = lazy(() => import("../features/courses/pages/CoursesPage.jsx
 const StudentsPage = lazy(() => import("../features/students/pages/StudentsPage.jsx"));
 const StudentDetailPage = lazy(() => import("../features/students/pages/StudentDetailPage.jsx"));
 const AdmissionsPage = lazy(() => import("../features/admissions/pages/AdmissionsPage.jsx"));
-const BatchesPage = lazy(() => import("../features/batches/pages/BatchesPage.jsx"));
 const AttendancePage = lazy(() => import("../features/attendance/pages/AttendancePage.jsx"));
 const GroundManagementPage = lazy(() => import("../features/ground-management/pages/GroundManagementPage.jsx"));
 const FeesPage = lazy(() => import("../features/fees/pages/FeesPage.jsx"));
@@ -25,7 +24,10 @@ const TimetablePage = lazy(() => import("../features/timetable/pages/TimetablePa
 const TrainersPage = lazy(() => import("../features/trainers/pages/TrainersPage.jsx"));
 const NotesPage = lazy(() => import("../features/notes/pages/NotesPage.jsx"));
 const ExaminationsPage = lazy(() => import("../features/examinations/pages/ExaminationsPage.jsx"));
+const PrimePaperSettingPage = lazy(() => import("../features/examinations/pages/PrimePaperSettingPage.jsx"));
+const PrimeAcademyConnectorsPage = lazy(() => import("../features/examinations/pages/PrimeAcademyConnectorsPage.jsx"));
 const ResultsPage = lazy(() => import("../features/results/pages/ResultsPage.jsx"));
+const SelectionPage = lazy(() => import("../features/selections/pages/SelectionPage.jsx"));
 const NotFoundPage = lazy(() => import("../shared/components/layout/NotFoundPage.jsx"));
 
 function RouteFallback() {
@@ -40,7 +42,10 @@ function DashboardRedirect() {
   const { user } = useAuth();
   const location = useLocation();
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
-  return <Navigate to={user.mustChangePassword ? "/change-password" : "/dashboard"} replace />;
+  const destination = user.mustChangePassword
+    ? "/change-password"
+    : user.role === "prime" ? "/paper-setting" : "/dashboard";
+  return <Navigate to={destination} replace />;
 }
 
 function AuthEventBridge() {
@@ -95,14 +100,17 @@ export default function AppRouter() {
         <Route path="/change-password" element={<LazyPage component={ChangePasswordPage} />} />
         <Route element={<AppLayout />}>
           <Route index element={<DashboardRedirect />} />
+          <Route path="paper-setting" element={<RoleRoute allowed={["prime"]}><LazyPage component={PrimePaperSettingPage} /></RoleRoute>} />
+          <Route path="academy-connectors" element={<RoleRoute allowed={["prime"]}><LazyPage component={PrimeAcademyConnectorsPage} /></RoleRoute>} />
           <Route path="dashboard" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={DashboardPage} /></RoleRoute>} />
           <Route path="notices" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={NoticeBoardPage} /></RoleRoute>} />
           <Route path="academy-profile" element={<RoleRoute allowed={["admin"]}><LazyPage component={AcademyProfilePage} /></RoleRoute>} />
-          <Route path="courses" element={<RoleRoute allowed={["admin"]}><LazyPage component={CoursesPage} /></RoleRoute>} />
+          <Route path="courses-batches" element={<RoleRoute allowed={["admin", "student"]}><LazyPage component={CoursesPage} /></RoleRoute>} />
+          <Route path="courses" element={<Navigate to="/courses-batches" replace />} />
           <Route path="students" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={StudentsPage} /></RoleRoute>} />
           <Route path="students/:id" element={<RoleRoute allowed={["admin"]}><LazyPage component={StudentDetailPage} /></RoleRoute>} />
           <Route path="admissions" element={<RoleRoute allowed={["admin"]}><LazyPage component={AdmissionsPage} /></RoleRoute>} />
-          <Route path="batches" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={BatchesPage} /></RoleRoute>} />
+          <Route path="batches" element={<Navigate to="/courses-batches?tab=batches" replace />} />
           <Route path="attendance" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={AttendancePage} /></RoleRoute>} />
           <Route path="ground-management" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={GroundManagementPage} /></RoleRoute>} />
           <Route path="fees" element={<RoleRoute allowed={["admin", "student"]}><LazyPage component={FeesPage} /></RoleRoute>} />
@@ -111,6 +119,7 @@ export default function AppRouter() {
           <Route path="notes" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={NotesPage} /></RoleRoute>} />
           <Route path="examinations" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={ExaminationsPage} /></RoleRoute>} />
           <Route path="results" element={<RoleRoute allowed={["admin", "teacher", "student"]}><LazyPage component={ResultsPage} /></RoleRoute>} />
+          <Route path="selection" element={<RoleRoute allowed={["admin"]}><LazyPage component={SelectionPage} /></RoleRoute>} />
           <Route path="*" element={<LazyPage component={NotFoundPage} />} />
         </Route>
       </Route>

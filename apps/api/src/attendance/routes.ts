@@ -13,6 +13,7 @@ const isoDate = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) =>
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 });
 const attendanceStatus = z.enum(["Present", "Absent", "Late", "Leave"]);
+const attendanceSessionType = z.enum(["academy", "ground"]);
 const pageQuery = {
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
@@ -25,22 +26,35 @@ const listQuerySchema = z.object({
   batchId: idValue.optional(),
   studentId: idValue.optional(),
   status: attendanceStatus.optional(),
+  sessionType: attendanceSessionType.optional(),
   sort: z.string().trim().max(64).optional(),
 }).strict();
 const rosterQuerySchema = z.object({
-  batchId: idValue,
+  sessionType: attendanceSessionType.default("academy"),
+  courseId: idValue.optional(),
+  batchId: idValue.optional(),
   date: isoDate,
-}).strict();
+}).strict().superRefine((value, context) => {
+  if (value.sessionType === "academy" && !value.batchId) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["batchId"],
+      message: "Batch ID is required for academy attendance",
+    });
+  }
+});
 const summaryQuerySchema = z.object({
   from: isoDate.optional(),
   to: isoDate.optional(),
   batchId: idValue.optional(),
   studentId: idValue.optional(),
+  sessionType: attendanceSessionType.optional(),
   groupBy: z.enum(["student"]).optional(),
 }).strict();
 const batchSaveSchema = z.object({
   date: isoDate,
-  batchId: idValue,
+  sessionType: attendanceSessionType.default("academy"),
+  batchId: idValue.nullable().optional(),
   records: z.array(z.object({
     studentId: idValue,
     status: attendanceStatus,
@@ -57,15 +71,24 @@ const batchSaveSchema = z.object({
       ids.add(record.studentId);
     });
   }),
-}).strict();
+}).strict().superRefine((value, context) => {
+  if (value.sessionType === "academy" && !value.batchId) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["batchId"],
+      message: "Batch ID is required for academy attendance",
+    });
+  }
+});
 const updateSchema = z.object({ status: attendanceStatus }).strict();
 
 interface AttendanceRow extends Record<string, unknown> {
   id: string;
   studentId: string;
   studentName: string;
-  batchId: string;
-  batchName: string;
+  batchId: string | null;
+  batchName: string | null;
+  sessionType: "academy" | "ground";
   date: string;
   status: "Present" | "Absent" | "Late" | "Leave";
   markedBy: string;
@@ -76,6 +99,7 @@ interface AttendanceRow extends Record<string, unknown> {
 
 interface EligibleStudentRow {
   id: string;
+  batchId: string | null;
 }
 
 interface AttendanceCounts {
@@ -88,12 +112,12 @@ interface AttendanceCounts {
 }
 
 const attendanceSelect = `a.id, a.student_id AS studentId, s.name AS studentName,
-  a.batch_id AS batchId, b.name AS batchName, a.date, a.status,
+  a.batch_id AS batchId, b.name AS batchName, a.session_type AS sessionType, a.date, a.status,
   a.marked_by AS markedBy, a.marked_at AS markedAt,
   a.created_at AS createdAt, a.updated_at AS updatedAt`;
 const attendanceFrom = `attendance AS a
   INNER JOIN students AS s ON s.id = a.student_id
-  INNER JOIN batches AS b ON b.id = a.batch_id`;
+  LEFT JOIN batches AS b ON b.id = a.batch_id`;
 
 function requestIp(context: Context<AppEnvironment>): string | null {
   return context.req.header("cf-connecting-ip") ?? null;
@@ -210,6 +234,10 @@ async function listAttendance(context: Context<AppEnvironment>): Promise<Respons
     predicates.push("a.date <= ?");
     bindings.push(query.to);
   }
+  if (query.sessionType) {
+    predicates.push("a.session_type = ?");
+    bindings.push(query.sessionType);
+  }
   if (query.batchId) {
     predicates.push("a.batch_id = ?");
     bindings.push(query.batchId);
@@ -221,6 +249,10 @@ async function listAttendance(context: Context<AppEnvironment>): Promise<Respons
   if (query.status) {
     predicates.push("a.status = ?");
     bindings.push(query.status);
+  }
+  if (query.sessionType) {
+    predicates.push("a.session_type = ?");
+    bindings.push(query.sessionType);
   }
   const where = predicates.join(" AND ");
   const offset = (query.page - 1) * query.pageSize;
@@ -254,15 +286,48 @@ async function readAttendance(context: Context<AppEnvironment>): Promise<Respons
 async function getRoster(context: Context<AppEnvironment>): Promise<Response> {
   const query = rosterQuerySchema.parse(context.req.query());
   const user = authenticatedUser(context);
-  await assertBatchAccess(context.env.DB, user, query.batchId);
+  if (query.sessionType === "academy") {
+    const batchId = query.batchId!;
+    await assertBatchAccess(context.env.DB, user, batchId);
+    const courseFilter = query.courseId ? " AND s.course_id = ?" : "";
+    const bindings: string[] = [query.date, batchId, ...(query.courseId ? [query.courseId] : [])];
+    const records = await context.env.DB.prepare(
+      `SELECT s.id AS studentId, s.prn, s.name, s.course_id AS courseId, c.name AS courseName,
+         s.batch_id AS batchId, b.name AS batchName,
+         a.id AS attendanceId, a.status AS attendanceStatus
+       FROM students AS s
+       LEFT JOIN courses AS c ON c.id = s.course_id
+       LEFT JOIN batches AS b ON b.id = s.batch_id
+       LEFT JOIN attendance AS a
+         ON a.student_id = s.id AND a.date = ? AND a.session_type = 'academy'
+       WHERE s.batch_id = ?${courseFilter} AND s.status = 'Active' AND s.archived_at IS NULL
+       ORDER BY s.name COLLATE NOCASE, s.id`,
+    ).bind(...bindings).all<Record<string, unknown>>();
+    if (!records.results) throw new Error("Attendance roster query returned no result");
+    return context.json({ data: records.results });
+  }
+
+  const scopeFilter = user.role === "teacher"
+    ? (user.trainerId
+      ? " AND s.batch_id IN (SELECT id FROM batches WHERE trainer_id = ? AND archived_at IS NULL)"
+      : " AND 0 = 1")
+    : "";
+  const bindings: string[] = [
+    query.date,
+    ...(user.role === "teacher" && user.trainerId ? [user.trainerId] : []),
+  ];
   const records = await context.env.DB.prepare(
-    `SELECT s.id AS studentId, s.prn, s.name, s.batch_id AS batchId,
-      a.id AS attendanceId, a.status AS attendanceStatus
+    `SELECT s.id AS studentId, s.prn, s.name, s.course_id AS courseId, c.name AS courseName,
+       s.batch_id AS batchId, b.name AS batchName,
+       a.id AS attendanceId, a.status AS attendanceStatus
      FROM students AS s
-     LEFT JOIN attendance AS a ON a.student_id = s.id AND a.date = ?
-     WHERE s.batch_id = ? AND s.status = 'Active' AND s.archived_at IS NULL
+     LEFT JOIN courses AS c ON c.id = s.course_id
+     LEFT JOIN batches AS b ON b.id = s.batch_id
+     LEFT JOIN attendance AS a
+       ON a.student_id = s.id AND a.date = ? AND a.session_type = 'ground'
+     WHERE s.status = 'Active' AND s.archived_at IS NULL${scopeFilter}
      ORDER BY s.name COLLATE NOCASE, s.id`,
-  ).bind(query.date, query.batchId).all<Record<string, unknown>>();
+  ).bind(...bindings).all<Record<string, unknown>>();
   if (!records.results) throw new Error("Attendance roster query returned no result");
   return context.json({ data: records.results });
 }
@@ -271,69 +336,122 @@ async function saveBatchAttendance(context: Context<AppEnvironment>): Promise<Re
   const values = await parseBody(context, batchSaveSchema);
   const user = authenticatedUser(context);
   validateMarkingDate(values.date, user, context.env.TIMEZONE);
-  await assertBatchAccess(context.env.DB, user, values.batchId);
+  if (values.sessionType === "academy") {
+    await assertBatchAccess(context.env.DB, user, values.batchId!);
+  }
 
-  const records = values.records.map((record) => ({
+  const rawRecords = values.records.map((record) => ({
     id: prefixedUlid("att"),
     studentId: record.studentId,
     status: record.status,
   }));
-  const selectedIds = JSON.stringify(records.map((record) => record.studentId));
-  const eligible = await context.env.DB.prepare(
-    `SELECT s.id FROM students AS s
-     WHERE s.batch_id = ? AND s.status = 'Active' AND s.archived_at IS NULL
-       AND s.id IN (SELECT value FROM json_each(?))`,
-  ).bind(values.batchId, selectedIds).all<EligibleStudentRow>();
+  const selectedIds = JSON.stringify(rawRecords.map((record) => record.studentId));
+  const eligible = values.sessionType === "academy"
+    ? await context.env.DB.prepare(
+      `SELECT s.id, s.batch_id AS batchId FROM students AS s
+       WHERE s.batch_id = ? AND s.status = 'Active' AND s.archived_at IS NULL
+         AND s.id IN (SELECT value FROM json_each(?))`,
+    ).bind(values.batchId!, selectedIds).all<EligibleStudentRow>()
+    : await context.env.DB.prepare(
+      `SELECT s.id, s.batch_id AS batchId FROM students AS s
+       WHERE s.status = 'Active' AND s.archived_at IS NULL
+         ${user.role === "teacher"
+        ? (user.trainerId
+          ? "AND s.batch_id IN (SELECT id FROM batches WHERE trainer_id = ? AND archived_at IS NULL)"
+          : "AND 0 = 1")
+        : ""}
+         AND s.id IN (SELECT value FROM json_each(?))`,
+    ).bind(
+      ...(user.role === "teacher" && user.trainerId ? [user.trainerId] : []),
+      selectedIds,
+    ).all<EligibleStudentRow>();
   if (!eligible.results) throw new Error("Attendance eligibility query returned no result");
-  if (eligible.results.length !== records.length) {
-    throw new ApiError("VALIDATION_ERROR", "Every student must be active in the selected batch");
+  if (eligible.results.length !== rawRecords.length) {
+    throw new ApiError(
+      "VALIDATION_ERROR",
+      values.sessionType === "academy"
+        ? "Every student must be active in the selected batch"
+        : "Every student must be active",
+    );
   }
+  const batchByStudent = new Map(eligible.results.map((row) => [row.id, row.batchId ?? null]));
+  const records = rawRecords.map((record) => ({
+    ...record,
+    batchId: values.sessionType === "academy" ? values.batchId! : (batchByStudent.get(record.studentId) ?? null),
+  }));
 
   const at = new Date().toISOString();
   const actor = authenticatedUser(context);
   const serializedRecords = JSON.stringify(records);
+  const auditEntityId = values.sessionType === "academy" ? values.batchId! : "ground";
   const result = await context.env.DB.batch([
     context.env.DB.prepare(
       `INSERT INTO attendance
-       (id, student_id, batch_id, date, status, marked_by, marked_at, created_at, updated_at)
+       (id, student_id, batch_id, session_type, date, status, marked_by, marked_at, created_at, updated_at)
        SELECT json_extract(item.value, '$.id'),
-         json_extract(item.value, '$.studentId'), ?, ?, json_extract(item.value, '$.status'),
+         json_extract(item.value, '$.studentId'),
+         json_extract(item.value, '$.batchId'),
+         ?, ?, json_extract(item.value, '$.status'),
          ?, ?, ?, ?
        FROM json_each(?) AS item
        WHERE 1
-       ON CONFLICT(student_id, date) DO UPDATE SET
+       ON CONFLICT(student_id, date, session_type) DO UPDATE SET
          batch_id = excluded.batch_id,
          status = excluded.status,
          marked_by = excluded.marked_by,
          marked_at = excluded.marked_at,
          updated_at = excluded.updated_at`,
     ).bind(
-      values.batchId, values.date, actor.id, at, at, at,
+      values.sessionType, values.date, actor.id, at, at, at,
       serializedRecords,
     ),
-    context.env.DB.prepare(
-      `INSERT INTO audit_log
-       (id, actor_user_id, action, entity, entity_id, details, ip, at, created_at, updated_at)
-       VALUES (?, ?, 'attendance_saved', 'attendance', ?, json_object(
-         'batchId', ?, 'date', ?, 'count', ?, 'existingRowsChanged',
-         CASE WHEN EXISTS (
-             SELECT 1 FROM json_each(?) AS item
-             INNER JOIN attendance AS saved
-               ON saved.student_id = json_extract(item.value, '$.studentId')
-              AND saved.date = ?
-             WHERE saved.id != json_extract(item.value, '$.id')
-           ) THEN json('true') ELSE json('false') END
-       ), ?, ?, ?, ?)`,
-    ).bind(
-      prefixedUlid("aud"), actor.id, values.batchId,
-      values.batchId, values.date, records.length, serializedRecords, values.date,
-      requestIp(context), at, at, at,
-    ),
+    values.sessionType === "academy"
+      ? context.env.DB.prepare(
+        `INSERT INTO audit_log
+         (id, actor_user_id, action, entity, entity_id, details, ip, at, created_at, updated_at)
+         VALUES (?, ?, 'attendance_saved', 'attendance', ?, json_object(
+           'batchId', ?, 'date', ?, 'count', ?, 'existingRowsChanged',
+           CASE WHEN EXISTS (
+               SELECT 1 FROM json_each(?) AS item
+               INNER JOIN attendance AS saved
+                 ON saved.student_id = json_extract(item.value, '$.studentId')
+                AND saved.date = ?
+                AND saved.session_type = 'academy'
+               WHERE saved.id != json_extract(item.value, '$.id')
+             ) THEN json('true') ELSE json('false') END
+         ), ?, ?, ?, ?)`,
+      ).bind(
+        prefixedUlid("aud"), actor.id, auditEntityId,
+        values.batchId!, values.date, records.length, serializedRecords, values.date,
+        requestIp(context), at, at, at,
+      )
+      : context.env.DB.prepare(
+        `INSERT INTO audit_log
+         (id, actor_user_id, action, entity, entity_id, details, ip, at, created_at, updated_at)
+         VALUES (?, ?, 'attendance_saved', 'attendance', ?, json_object(
+           'sessionType', ?, 'batchId', ?, 'date', ?, 'count', ?, 'existingRowsChanged',
+           CASE WHEN EXISTS (
+               SELECT 1 FROM json_each(?) AS item
+               INNER JOIN attendance AS saved
+                 ON saved.student_id = json_extract(item.value, '$.studentId')
+                AND saved.date = ?
+                AND saved.session_type = ?
+               WHERE saved.id != json_extract(item.value, '$.id')
+             ) THEN json('true') ELSE json('false') END
+         ), ?, ?, ?, ?)`,
+      ).bind(
+        prefixedUlid("aud"), actor.id, auditEntityId,
+        values.sessionType, values.batchId ?? null, values.date, records.length,
+        serializedRecords, values.date, values.sessionType,
+        requestIp(context), at, at, at,
+      ),
   ]);
   if (result[0]?.meta.changes !== records.length) {
     throw new Error("Batch attendance save did not persist every record");
   }
-  return context.json({ data: { batchId: values.batchId, date: values.date, count: records.length } });
+  return context.json({
+    data: { sessionType: values.sessionType, batchId: values.batchId ?? null, date: values.date, count: records.length },
+  });
 }
 
 async function assertStudentSummaryAccess(
@@ -450,6 +568,10 @@ async function attendanceSummary(context: Context<AppEnvironment>): Promise<Resp
   if (query.to) {
     predicates.push("a.date <= ?");
     bindings.push(query.to);
+  }
+  if (query.sessionType) {
+    predicates.push("a.session_type = ?");
+    bindings.push(query.sessionType);
   }
   const where = predicates.join(" AND ");
   const aggregate = `COUNT(*) AS total,

@@ -6,8 +6,8 @@ import { getBatchesForUser } from "../../batches/index.js";
 import { translate } from "../../../shared/i18n/index.js";
 import { StatusPill } from "../../../shared/components/ui/index.js";
 import {
-  createExamination, deleteExamination, listExaminations, replaceExamQuestions,
-  setExamStatus, updateExamination,
+  createExamination, decideExamApproval, deleteExamination, listExamApprovalQueue,
+  listExaminations, replaceExamQuestions, setExamStatus, updateExamination,
 } from "../services/examinationService.js";
 import { ExaminationModal } from "../components/ExaminationModal.jsx";
 import { StudentReadOnlyPage } from "../components/StudentReadOnlyPage.jsx";
@@ -19,6 +19,7 @@ export default function ExaminationsPage() {
   const { locale, search, setSearch, setToast } = useUI();
   const t = useCallback((value) => translate(locale, value), [locale]);
   const [records, setRecords] = useState([]);
+  const [approvals, setApprovals] = useState([]);
   const [batches, setBatches] = useState([]);
   const [recordModal, setRecordModal] = useState(null);
   const [page, setPage] = useState(1);
@@ -31,7 +32,7 @@ export default function ExaminationsPage() {
     setLoading(true);
     setError("");
     try {
-      const [exams, assignedBatches] = await Promise.all([
+      const [exams, assignedBatches, pendingApprovals] = await Promise.all([
         listExaminations({
           page,
           pageSize: PAGE_SIZE,
@@ -40,10 +41,14 @@ export default function ExaminationsPage() {
           ...(statusFilter ? { status: statusFilter } : {}),
         }),
         getBatchesForUser(user),
+        user.role === "admin" || user.role === "teacher"
+          ? listExamApprovalQueue()
+          : Promise.resolve([]),
       ]);
       setRecords(exams.data);
       setTotal(exams.total);
       setBatches(assignedBatches);
+      setApprovals(pendingApprovals);
     } catch (caughtError) {
       setError(caughtError.message || t("Could not load examinations."));
     } finally {
@@ -106,6 +111,18 @@ export default function ExaminationsPage() {
     }
   }
 
+  async function reviewApproval(exam, status) {
+    try {
+      await decideExamApproval(exam.id, status);
+      await refresh();
+      setToast(t(status === "Approved"
+        ? "Exam approved and scheduled for students."
+        : "Exam rejected."));
+    } catch (caughtError) {
+      setToast(caughtError.message || t("Could not update exam approval."));
+    }
+  }
+
   if (user.role === "student") {
     if (error) return <div className="content-area"><div className="form-error" role="alert">{t(error)}</div></div>;
     if (loading) return <div className="content-area" role="status">{t("Loading...")}</div>;
@@ -126,12 +143,59 @@ export default function ExaminationsPage() {
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   return <>
+    {approvals.length > 0 && <section className="panel records-panel">
+      <div className="page-intro">
+        <div><h2>{t("Exam approval requests")}</h2>
+          <p>{t("Review Prime papers before they become visible to students.")}</p></div>
+      </div>
+      <div className="table-scroll"><table className="data-table">
+        <thead><tr>
+          <th>{t("Examination")}</th><th>{t("Subject")}</th><th>{t("Batches")}</th>
+          <th>{t("Schedule (IST)")}</th><th>{t("Paper")}</th><th>{t("Decision")}</th>
+        </tr></thead>
+        <tbody>
+          {approvals.map((exam) => (
+            <tr key={exam.id}>
+              <td>{exam.title}</td>
+              <td>{exam.subject}</td>
+              <td>{exam.batches.map((batch) => batch.name).join(", ")}</td>
+              <td>{new Intl.DateTimeFormat("en-IN", {
+                timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short",
+              }).format(new Date(exam.scheduledAt))}</td>
+              <td><details>
+                <summary>{t("Review")} · {exam.questions.length} {t("questions")}</summary>
+                <ol>{exam.questions.map((question) => (
+                  <li key={question.id}>
+                    <b>{question.text}</b>
+                    <ul>{question.options.map((option, index) => (
+                      <li key={`${question.id}-${index}`}>
+                        {option}{index === question.correctIndex ? ` · ${t("Correct answer")}` : ""}
+                      </li>
+                    ))}</ul>
+                  </li>
+                ))}</ol>
+              </details></td>
+              <td className="table-actions">
+                <button className="button button-dark" onClick={() => reviewApproval(exam, "Approved")}>
+                  {t("Approve")}
+                </button>
+                <button className="button button-outline" onClick={() => reviewApproval(exam, "Rejected")}>
+                  {t("Reject")}
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+    </section>}
     <div className="data-page">
       <div className="page-intro">
-        <div><h1>{t("Examinations")}</h1><p>{t("Create, schedule, and review examinations.")}</p></div>
-        <button className="button button-dark" onClick={() => setRecordModal({ record: null })}>
+        <div><h1>{t("Examinations")}</h1><p>{t(user.role === "admin"
+          ? "Review and manage examinations."
+          : "Review and manage assigned examinations.")}</p></div>
+        {user.role === "admin" && <button className="button button-dark" onClick={() => setRecordModal({ record: null })}>
           <Plus size={16} />{t("New examination")}
-        </button>
+        </button>}
       </div>
       <section className="panel records-panel">
         <div className="records-toolbar">

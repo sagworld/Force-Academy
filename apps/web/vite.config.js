@@ -11,8 +11,14 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    strictPort: true,
     proxy: {
       "/api": "http://localhost:8787",
+      "/prime-api": {
+        target: "http://localhost:8788",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/prime-api/, ""),
+      },
     },
   },
   build: {

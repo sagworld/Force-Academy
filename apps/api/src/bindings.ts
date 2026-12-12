@@ -2,10 +2,13 @@ export interface WorkerBindings {
   DB: D1Database;
   FILES: R2Bucket;
   ASSETS: Fetcher;
-  APP_ENV: "staging" | "production";
+  APP_ENV: "local" | "staging" | "production";
   APP_ORIGIN: string;
   TIMEZONE: string;
   PEPPER: string;
+  APP_MODE?: "academy" | "prime";
+  ACADEMY_CONNECTOR_TOKEN?: string;
+  CONNECTOR_ENCRYPTION_KEY?: string;
   TEST_ROUTES?: string;
 }
 
@@ -20,7 +23,7 @@ export type AppEnvironment = {
 
 export interface AuthenticatedUser {
   id: string;
-  role: "admin" | "teacher" | "student";
+  role: "admin" | "teacher" | "student" | "prime";
   loginId: string;
   name: string;
   mustChangePassword: boolean;

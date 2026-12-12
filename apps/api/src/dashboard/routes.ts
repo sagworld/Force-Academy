@@ -21,7 +21,7 @@ async function adminDashboard(context: Context<AppEnvironment>) {
   const weekStart = addDays(today, -6);
   const monthStart = `${today.slice(0, 7)}-01`;
   const upcomingEnd = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-  const [counts, attendance, fees, outstanding, admissions, exams, trend] = await db.batch([
+  const [counts, attendance, fees, outstanding, admissions, exams, trend, selections] = await db.batch([
     db.prepare(
       `SELECT
         (SELECT COUNT(*) FROM students WHERE status = 'Active' AND archived_at IS NULL) AS activeStudents,
@@ -62,6 +62,13 @@ async function adminDashboard(context: Context<AppEnvironment>) {
        FROM attendance WHERE date >= ? AND date <= ?
        GROUP BY date ORDER BY date`,
     ).bind(weekStart, today),
+    db.prepare(
+      `SELECT selection.id, selection.student_id AS studentId, student.name AS studentName,
+        student.photo_file_id AS photoFileId, selection.post
+       FROM student_selections AS selection
+       INNER JOIN students AS student ON student.id = selection.student_id
+       ORDER BY selection.created_at DESC, selection.id`,
+    ),
   ]);
   const countsRow = counts.results?.[0] as {
     activeStudents: number; activeTrainers: number; inProgressBatches: number;
@@ -75,7 +82,8 @@ async function adminDashboard(context: Context<AppEnvironment>) {
   const trendRows = (trend.results ?? []) as Array<{
     date: string; presentLate: number; markedRows: number;
   }>;
-  if (!countsRow || !attendanceRow || !feeRow || !outstandingRow || !admissionRow || !exams.results) {
+  if (!countsRow || !attendanceRow || !feeRow || !outstandingRow || !admissionRow
+    || !exams.results || !selections.results) {
     throw new Error("Admin dashboard query returned incomplete results");
   }
   const trendByDate = new Map(trendRows.map((row) => [row.date, row]));
@@ -105,6 +113,7 @@ async function adminDashboard(context: Context<AppEnvironment>) {
     totalOutstandingPaise: outstandingRow.totalPaise,
     newAdmissions: admissionRow.total,
     upcomingExams: exams.results,
+    selectedStudents: selections.results,
     attendanceTrend,
   };
 }

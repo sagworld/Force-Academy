@@ -24,7 +24,7 @@ export const batchMapper = {
     return { ...record };
   },
   toApi(record) {
-    const payload = pick(record, ["name", "courseId", "trainerId", "status"]);
+    const payload = pick(record, ["name", "courseId", "trainerId", "status", "startTime", "endTime"]);
     if (payload.trainerId === "") payload.trainerId = null;
     if (record.scheduleText !== undefined || record.schedule !== undefined) {
       payload.scheduleText = record.scheduleText ?? record.schedule;

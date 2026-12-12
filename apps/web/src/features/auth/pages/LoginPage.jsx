@@ -7,6 +7,7 @@ import { getPublicBranding } from "../services/authService.js";
 import { translate } from "../../../shared/i18n/index.js";
 import { Login } from "../index.js";
 import { publicLogoUrl } from "../../../services/fileService.js";
+import { getPortalMode, setPortalMode } from "../../../services/portalMode.js";
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -14,9 +15,11 @@ export default function LoginPage() {
   const { user, authLoading, loginUser } = useAuth();
   const { locale, setLocale, setToast } = useUI();
   const [branding, setBranding] = useState(null);
+  const [portalMode, updatePortalMode] = useState(getPortalMode);
   const t = (value) => translate(locale, value);
   const academyName = branding?.name?.trim() || "Academy Portal";
   const academySubtitle = branding?.subtitle?.trim() || "";
+  const academyInstagram = branding?.instagramId?.trim() || "";
   const academyLogo = branding?.hasLogo ? publicLogoUrl : "";
 
   useEffect(() => {
@@ -34,23 +37,34 @@ export default function LoginPage() {
   }, []);
 
   useEffect(() => {
-    if (user) navigate("/dashboard", { replace: true });
+    if (user) navigate(user.role === "prime" ? "/paper-setting" : "/dashboard", { replace: true });
   }, [navigate, user]);
 
+  function handlePortalChange(nextMode) {
+    setPortalMode(nextMode);
+    updatePortalMode(nextMode);
+  }
+
   async function handleLogin(identifier, password) {
-    const user = await loginUser(identifier, password);
+    const user = await loginUser(identifier, password, portalMode);
     setToast(`${t("Welcome back,")} ${user.name}.`);
-    navigate(location.state?.from?.pathname || "/dashboard", { replace: true });
+    const destination = user.role === "prime"
+      ? "/paper-setting"
+      : location.state?.from?.pathname || "/dashboard";
+    navigate(destination, { replace: true });
   }
 
   if (authLoading) return <div className="route-loading" role="status">{t("Loading...")}</div>;
 
   return <Login
     onLogin={handleLogin}
+    portalMode={portalMode}
+    onPortalChange={handlePortalChange}
     locale={locale}
     setLocale={setLocale}
     academyName={academyName}
     academySubtitle={academySubtitle}
+    academyInstagram={academyInstagram}
     academyLogo={academyLogo}
   />;
 }

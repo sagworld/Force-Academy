@@ -1,15 +1,72 @@
-import { useEffect, useState } from "react";
-import { CalendarDays, Search, Settings2, Target, Timer } from "lucide-react";
-
+import { useEffect, useMemo, useState } from "react";
+import { CalendarDays, Check, ChevronDown, Filter, Search, Settings2, Target, Timer } from "lucide-react";
 
 import { translate } from "../../../shared/i18n/index.js";
-import { localDateKey, normalizeGroundEntry } from "../../../shared/utils/index.js";
+import { createEmptyGroundForm, localDateKey, newGroundRowId, normalizeGroundEntry } from "../../../shared/utils/index.js";
+import {
+  combineDistanceCentimeters,
+  combineTimeSeconds,
+  splitDistanceCentimeters,
+  splitTimeSeconds,
+} from "../utils/activityUnits.js";
 
-import { Avatar } from "../../../shared/components/ui/index.js";
 import { AdminGroundEntryModal } from "./AdminGroundEntryModal.jsx";
 import { getGroundComparison } from "../services/groundLogService.js";
 
-export function GroundManagement({ user, students, batches = [], entries, targets, search, setSearch, onSaveEntry, onSaveTargets, locale }) {
+const RUNNING_TABS = new Set(["100", "5000", "10000", "1600"]);
+const REPORT_TABS = [
+  ["1600", "1600 m"],
+  ["100", "100 m"],
+  ["shotPut", "Shot put"],
+  ["5000", "5 km"],
+  ["10000", "Long run"],
+  ["other", "Other"],
+];
+
+function formatDistanceLabel(distanceMeters, t) {
+  if (distanceMeters === 5000) return t("5 km");
+  if (distanceMeters === 10000) return t("Long run");
+  return `${distanceMeters} m`;
+}
+
+function getInitialInlineValues(entry, tab) {
+  if (!entry) return { first: "", second: "" };
+  const normalized = normalizeGroundEntry(entry);
+  if (RUNNING_TABS.has(tab)) {
+    const distance = Number(tab);
+    const times = normalized.runs
+      .filter((run) => Number(run.distanceMeters) === distance && run.timeSeconds !== "" && Number(run.timeSeconds) > 0)
+      .map((run) => Number(run.timeSeconds));
+    if (!times.length) return { first: "", second: "" };
+    const best = Math.min(...times);
+    const worst = Math.max(...times);
+    return {
+      first: String(Number(best.toFixed(2))),
+      second: times.length > 1 ? String(Number(worst.toFixed(2))) : "",
+    };
+  }
+  if (tab === "shotPut") {
+    const distances = normalized.shotPutThrows
+      .filter((attempt) => attempt.distanceMeters !== "" && Number(attempt.distanceMeters) > 0)
+      .map((attempt) => Number(attempt.distanceMeters));
+    if (!distances.length) return { first: "", second: "" };
+    const best = Math.max(...distances);
+    const worst = Math.min(...distances);
+    return {
+      first: String(Number(best.toFixed(2))),
+      second: distances.length > 1 ? String(Number(worst.toFixed(2))) : "",
+    };
+  }
+  const firstOther = normalized.otherActivities.find((item) => item.name || item.details);
+  return {
+    first: firstOther?.name || "",
+    second: firstOther?.details || "",
+  };
+}
+
+export function GroundManagement({
+  user, students, courses = [], batches = [], entries, search, setSearch, onSaveEntry, locale,
+}) {
   const t = (value) => translate(locale, value);
   const today = localDateKey(new Date());
   const isStudent = user.role === "student";
@@ -17,16 +74,34 @@ export function GroundManagement({ user, students, batches = [], entries, target
   const ownStudent = students.find((student) => student.id === user.studentId);
   const ownStudentId = ownStudent?.id || user.studentId;
   const [selectedDate, setSelectedDate] = useState(today);
+  const [selectedCourseId, setSelectedCourseId] = useState("");
+  const [selectedBatchId, setSelectedBatchId] = useState("");
   const [adminEditing, setAdminEditing] = useState(null);
-  const [activeReportTab, setActiveReportTab] = useState("100");
+  const [activeReportTab, setActiveReportTab] = useState("1600");
   const [comparisonRows, setComparisonRows] = useState([]);
   const [comparisonError, setComparisonError] = useState("");
-  const [standardForm, setStandardForm] = useState({
-    run100mMaxSeconds: targets?.run100mMaxSeconds ?? "",
-    run1600mMaxSeconds: targets?.run1600mMaxSeconds ?? "",
-    shotPutMinMeters: targets?.shotPutMinMeters ?? "",
-  });
+  const [drafts, setDrafts] = useState({});
+  const [savingStudentId, setSavingStudentId] = useState(null);
+  const [inlineError, setInlineError] = useState("");
   const ownEntry = entries.find((entry) => entry.studentId === ownStudentId && entry.date === selectedDate);
+
+  const availableCourses = useMemo(() => {
+    const batchCourseIds = new Set(batches.map((batch) => batch.courseId).filter(Boolean));
+    const filtered = courses.filter((course) => batchCourseIds.has(course.id));
+    return filtered.length ? filtered : courses;
+  }, [batches, courses]);
+
+  const filteredBatches = useMemo(() => (
+    selectedCourseId
+      ? batches.filter((batch) => batch.courseId === selectedCourseId)
+      : batches
+  ), [batches, selectedCourseId]);
+
+  useEffect(() => {
+    if (selectedBatchId && !filteredBatches.some((batch) => batch.id === selectedBatchId)) {
+      setSelectedBatchId("");
+    }
+  }, [filteredBatches, selectedBatchId]);
 
   useEffect(() => {
     if (isStudent) return undefined;
@@ -42,37 +117,29 @@ export function GroundManagement({ user, students, batches = [], entries, target
         if (active) setComparisonError(t("Could not load ground comparison data. Please try again."));
       });
     return () => { active = false; };
-  }, [batches, isStudent, selectedDate, locale]);
-
-  useEffect(() => {
-    setStandardForm({
-      run100mMaxSeconds: targets?.run100mMaxSeconds ?? "",
-      run1600mMaxSeconds: targets?.run1600mMaxSeconds ?? "",
-      shotPutMinMeters: targets?.shotPutMinMeters ?? "",
-    });
-  }, [targets]);
+  }, [batches, entries, isStudent, selectedDate, locale]);
 
   const studentsById = new Map(managedStudents.map((student) => [student.id, student]));
-  const orphanedLogs = user.role === "admin"
+  const batchesById = new Map(batches.map((batch) => [batch.id, batch]));
+  const orphanedLogs = user.role === "admin" && !selectedCourseId && !selectedBatchId
     ? entries.filter((entry) => entry.date === selectedDate && !studentsById.has(entry.studentId))
     : [];
-  function formatNumber(value) {
-    const number = Number(value);
-    return Number.isInteger(number) ? String(number) : number.toFixed(1);
-  }
 
   function formatRunTime(seconds) {
-    if (seconds < 60) return `${formatNumber(seconds)} s`;
-    const minutes = Math.floor(seconds / 60);
-    const remainder = formatNumber(seconds % 60).padStart(2, "0");
-    return `${minutes}m ${remainder}s`;
+    const parts = splitTimeSeconds(seconds);
+    return `${parts.minutes} ${t("min")} ${parts.seconds.padStart(2, "0")} ${t("sec")}`;
+  }
+
+  function formatShotPutDistance(distanceMeters) {
+    const parts = splitDistanceCentimeters(distanceMeters);
+    return `${parts.metres} m ${parts.centimetres} cm`;
   }
 
   function getRunSummary(entry) {
     return normalizeGroundEntry(entry).runs
       .filter((run) => Number(run.timeSeconds) > 0)
       .map((run) => Number(run.distanceMeters) > 0
-        ? `${formatNumber(run.distanceMeters)} m: ${formatRunTime(Number(run.timeSeconds))}`
+        ? `${formatDistanceLabel(Number(run.distanceMeters), t)}: ${formatRunTime(Number(run.timeSeconds))}`
         : `${t("Run time (distance not recorded)")}: ${formatRunTime(Number(run.timeSeconds))}`)
       .join(" · ") || "—";
   }
@@ -81,22 +148,7 @@ export function GroundManagement({ user, students, batches = [], entries, target
     const throws = entry?.shotPutThrows || [];
     const average = entry?.analysis?.shotPut?.average;
     return throws.length && average != null
-      ? `${throws.length} ${t("throws")} · avg ${formatNumber(average)} m`
-      : "—";
-  }
-
-  function getBestWorstSummary(entry, activity) {
-    if (!entry) return "—";
-    if (activity === "shotPut") {
-      const metric = entry.analysis?.shotPut;
-      return metric
-        ? `${t("Best")}: ${formatNumber(metric.best)} m · ${t("Worst")}: ${formatNumber(metric.worst)} m`
-        : "—";
-    }
-    const distance = Number(activity);
-    const metric = entry.analysis?.runs?.find((run) => run.distanceMeters === distance);
-    return metric
-      ? `${t("Best")}: ${formatRunTime(metric.best)} · ${t("Worst")}: ${formatRunTime(metric.worst)}`
+      ? `${throws.length} ${t("throws")} · avg ${formatShotPutDistance(average)}`
       : "—";
   }
 
@@ -107,32 +159,190 @@ export function GroundManagement({ user, students, batches = [], entries, target
       .join(" · ") || "—";
   }
 
-  function getAssessment(analysis) {
-    const result = analysis && typeof analysis === "object" ? analysis : null;
-    const label = result?.label || "No submission";
-    return {
-      text: t(label),
-      tone: label === "No submission" ? "neutral" : label === "On track" ? "success" : "warning",
-      run100mLow: Boolean(result?.runs?.find((run) => run.distanceMeters === 100)?.below),
-      run1600mLow: Boolean(result?.runs?.find((run) => run.distanceMeters === 1600)?.below),
-      shotPutLow: Boolean(result?.shotPut?.below),
-    };
-  }
-
-  function submitStandards(event) {
-    event.preventDefault();
-    onSaveTargets({
-      run100mMaxSeconds: standardForm.run100mMaxSeconds === "" ? null : Number(standardForm.run100mMaxSeconds),
-      run1600mMaxSeconds: standardForm.run1600mMaxSeconds === "" ? null : Number(standardForm.run1600mMaxSeconds),
-      shotPutMinMeters: standardForm.shotPutMinMeters === "" ? null : Number(standardForm.shotPutMinMeters),
-    });
-  }
-
   function formatDate(date) {
     return new Date(`${date}T00:00:00`).toLocaleDateString(
       locale === "mr" ? "mr-IN" : locale === "hi" ? "hi-IN" : "en-IN",
       { day: "numeric", month: "short", year: "numeric" },
     );
+  }
+
+  function draftKey(studentId) {
+    return `${studentId}|${selectedDate}|${activeReportTab}`;
+  }
+
+  function getRowValues(studentId, entry) {
+    const key = draftKey(studentId);
+    return drafts[key] ?? getInitialInlineValues(entry, activeReportTab);
+  }
+
+  function updateRowValue(studentId, entry, field, value) {
+    const key = draftKey(studentId);
+    setInlineError("");
+    setDrafts((current) => {
+      const base = current[key] ?? getInitialInlineValues(entry, activeReportTab);
+      return { ...current, [key]: { ...base, [field]: value } };
+    });
+  }
+
+  function updateUnitPart(studentId, entry, field, part, value) {
+    const currentValue = getRowValues(studentId, entry)[field];
+    const parts = isRunningTab
+      ? { ...splitTimeSeconds(currentValue), [part]: value }
+      : { ...splitDistanceCentimeters(currentValue), [part]: value };
+    const combinedValue = isRunningTab
+      ? combineTimeSeconds(parts.minutes, parts.seconds)
+      : combineDistanceCentimeters(parts.metres, parts.centimetres);
+    updateRowValue(studentId, entry, field, combinedValue);
+  }
+
+  function renderMeasurementInput(values, field, header, student, entry) {
+    const isTime = isRunningTab;
+    const parts = isTime
+      ? splitTimeSeconds(values[field])
+      : splitDistanceCentimeters(values[field]);
+    const firstPart = isTime ? "minutes" : "metres";
+    const secondPart = isTime ? "seconds" : "centimetres";
+    const firstUnit = isTime ? t("min") : "m";
+    const secondUnit = isTime ? t("sec") : "cm";
+    const firstInputMax = isTime ? "600" : "100";
+    const secondInputMax = isTime ? "59.99" : "99";
+    const secondInputStep = isTime ? "0.01" : "1";
+
+    return <div className="ground-inline-field ground-inline-pair">
+      <input
+        type="number"
+        min="0"
+        max={firstInputMax}
+        step="1"
+        aria-label={`${header} ${firstUnit} — ${student.name}`}
+        value={parts[firstPart]}
+        onChange={(event) => updateUnitPart(student.id, entry, field, firstPart, event.target.value)}
+        onKeyDown={(event) => event.key === "Enter" && void saveInlineRow(student, entry)}
+      />
+      <span>{firstUnit}</span>
+      <input
+        type="number"
+        min="0"
+        max={secondInputMax}
+        step={secondInputStep}
+        aria-label={`${header} ${secondUnit} — ${student.name}`}
+        value={parts[secondPart]}
+        onChange={(event) => updateUnitPart(student.id, entry, field, secondPart, event.target.value)}
+        onKeyDown={(event) => event.key === "Enter" && void saveInlineRow(student, entry)}
+      />
+      <span>{secondUnit}</span>
+    </div>;
+  }
+
+  async function saveInlineRow(student, entry) {
+    const { first, second } = getRowValues(student.id, entry);
+    const baseForm = entry ? normalizeGroundEntry(entry) : createEmptyGroundForm();
+    const existingRuns = baseForm.runs
+      .filter((run) => run.distanceMeters !== "" && run.timeSeconds !== "" && Number(run.timeSeconds) > 0)
+      .map((run) => ({
+        id: run.id,
+        distanceMeters: Number(run.distanceMeters),
+        timeSeconds: Number(run.timeSeconds),
+      }));
+    const existingThrows = baseForm.shotPutThrows
+      .filter((attempt) => attempt.distanceMeters !== "" && Number(attempt.distanceMeters) > 0)
+      .map((attempt) => ({
+        id: attempt.id,
+        distanceMeters: Number(attempt.distanceMeters),
+      }));
+    const existingOthers = baseForm.otherActivities
+      .filter((activity) => activity.name && activity.name.trim())
+      .map((activity) => ({
+        id: activity.id,
+        name: activity.name.trim(),
+        details: (activity.details || "").trim(),
+      }));
+
+    let nextRuns = existingRuns;
+    let nextThrows = existingThrows;
+    let nextOthers = existingOthers;
+
+    if (RUNNING_TABS.has(activeReportTab)) {
+      const distance = Number(activeReportTab);
+      const inputs = [first, second].map((item) => String(item).trim()).filter(Boolean);
+      if (!inputs.length) {
+        setInlineError(t("Enter at least one value before saving."));
+        return;
+      }
+      const secondsList = [];
+      for (const raw of inputs) {
+        const seconds = Number(raw);
+        if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 36000) {
+          setInlineError(t("Enter valid running time in minutes and seconds."));
+          return;
+        }
+        secondsList.push(Number(seconds.toFixed(2)));
+      }
+      nextRuns = [
+        ...existingRuns.filter((run) => run.distanceMeters !== distance),
+        ...secondsList.map((timeSeconds) => ({
+          id: newGroundRowId("run"),
+          distanceMeters: distance,
+          timeSeconds,
+        })),
+      ];
+    } else if (activeReportTab === "shotPut") {
+      const inputs = [first, second].map((item) => String(item).trim()).filter(Boolean);
+      if (!inputs.length) {
+        setInlineError(t("Enter at least one value before saving."));
+        return;
+      }
+      const metresList = [];
+      for (const raw of inputs) {
+        const metres = Number(raw);
+        if (!Number.isFinite(metres) || metres <= 0 || metres > 100) {
+          setInlineError(t("Enter valid shot-put distance (0.01 to 100 metres)."));
+          return;
+        }
+        metresList.push(Number(metres.toFixed(2)));
+      }
+      nextThrows = metresList.map((distanceMeters) => ({
+        id: newGroundRowId("throw"),
+        distanceMeters,
+      }));
+    } else {
+      const name = String(first).trim();
+      const details = String(second).trim();
+      if (!name) {
+        setInlineError(t("Please name each custom activity before saving."));
+        return;
+      }
+      nextOthers = [
+        { id: existingOthers[0]?.id || newGroundRowId("activity"), name, details },
+        ...existingOthers.slice(1),
+      ];
+    }
+
+    setInlineError("");
+    setSavingStudentId(student.id);
+    try {
+      await onSaveEntry({
+        id: entry?.id || `${student.id}-${selectedDate}`,
+        studentId: student.id,
+        name: student.name,
+        batch: student.batch || t("Unassigned batch"),
+        date: selectedDate,
+        runs: nextRuns,
+        shotPutThrows: nextThrows,
+        otherActivities: nextOthers,
+        notes: baseForm.notes.trim(),
+      });
+      const key = draftKey(student.id);
+      setDrafts((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+    } catch (error) {
+      setInlineError(error?.message || t("Could not save the daily training log. Please try again."));
+    } finally {
+      setSavingStudentId(null);
+    }
   }
 
   if (isStudent) {
@@ -179,15 +389,20 @@ export function GroundManagement({ user, students, batches = [], entries, target
   }
 
   const rows = comparisonRows.map((record) => {
-    const student = studentsById.get(record.studentId) || {
-      id: record.studentId,
-      name: record.studentName,
-      batchId: record.batchId,
-      batch: record.batchName,
-      batchName: record.batchName,
-    };
+    const knownStudent = studentsById.get(record.studentId);
+    const batchCourseId = batchesById.get(record.batchId)?.courseId || "";
+    const student = knownStudent
+      ? { ...knownStudent, courseId: knownStudent.courseId || batchCourseId }
+      : {
+        id: record.studentId,
+        name: record.studentName,
+        courseId: batchCourseId,
+        batchId: record.batchId,
+        batch: record.batchName,
+        batchName: record.batchName,
+      };
     const entry = record.log || null;
-    return { student, entry, assessment: getAssessment(record.analysis) };
+    return { student, entry };
   });
   const comparisonIds = new Set(rows.map(({ student }) => student.id));
   const unassignedRows = managedStudents
@@ -195,26 +410,32 @@ export function GroundManagement({ user, students, batches = [], entries, target
     .map((student) => ({
       student,
       entry: null,
-      assessment: getAssessment("No submission"),
     }));
-  const reportRows = [...rows, ...unassignedRows]
+  const scopedRows = [...rows, ...unassignedRows]
+    .filter(({ student }) => {
+      const courseId = student.courseId || batchesById.get(student.batchId)?.courseId || "";
+      if (selectedCourseId && courseId !== selectedCourseId) return false;
+      if (selectedBatchId && student.batchId !== selectedBatchId) return false;
+      return true;
+    });
+  const reportRows = scopedRows
     .filter(({ student, entry }) => `${student.name} ${student.batchName || student.batch || ""} ${entry ? getRunSummary(entry) : ""} ${entry ? getShotPutSummary(entry) : ""} ${entry ? getOtherActivitySummary(entry) : ""} ${entry?.notes || ""}`.toLowerCase().includes(search.toLowerCase()));
-  const submittedIds = new Set(rows.filter(({ entry }) => entry).map(({ student }) => student.id));
-  const needsAttention = rows.filter(({ assessment }) => assessment.tone === "warning");
+  const submittedIds = new Set(scopedRows.filter(({ entry }) => entry).map(({ student }) => student.id));
+
+  const isRunningTab = RUNNING_TABS.has(activeReportTab);
+  const isShotPutTab = activeReportTab === "shotPut";
+  const firstColHeader = isRunningTab
+    ? `${t("Best")} (${t("min")} / ${t("sec")})`
+    : isShotPutTab
+      ? `${t("Best")} (m / cm)`
+      : t("Activity");
+  const secondColHeader = isRunningTab
+    ? `${t("Worst")} (${t("min")} / ${t("sec")})`
+    : isShotPutTab
+      ? `${t("Worst")} (m / cm)`
+      : t("Details");
 
   return <div className="ground-page">
-    <section className="panel ground-standards-panel">
-      <div className="ground-standards-copy">
-        <span className="ground-standards-icon"><Target size={16} /></span>
-        <div><h2>{t("Performance standards")}</h2><p>{t("If a standard is blank, compare with today's batch average.")}</p></div>
-      </div>
-      <form className="ground-standards-form" onSubmit={submitStandards}>
-        <label className="field-label">{t("100 m maximum time (seconds)")}<input type="number" min="0.1" step="0.1" value={standardForm.run100mMaxSeconds} onChange={(event) => setStandardForm((current) => ({ ...current, run100mMaxSeconds: event.target.value }))} /></label>
-        <label className="field-label">{t("1600 m maximum time (seconds)")}<input type="number" min="0.1" step="0.1" value={standardForm.run1600mMaxSeconds} onChange={(event) => setStandardForm((current) => ({ ...current, run1600mMaxSeconds: event.target.value }))} /></label>
-        <label className="field-label">{t("Min shot-put distance (metres)")}<input type="number" min="0.1" step="0.1" value={standardForm.shotPutMinMeters} onChange={(event) => setStandardForm((current) => ({ ...current, shotPutMinMeters: event.target.value }))} /></label>
-        <button className="button button-outline" type="submit">{t("Save standards")}</button>
-      </form>
-    </section>
     <div className="page-intro">
       <div><h1>{t("Daily reports")}</h1></div>
       <label className="ground-date-control"><CalendarDays size={16} /><span>{t("Training date")}</span><input type="date" value={selectedDate} max={today} onChange={(event) => setSelectedDate(event.target.value)} /></label>
@@ -222,33 +443,115 @@ export function GroundManagement({ user, students, batches = [], entries, target
     <section className="panel ground-reports-panel">
       <div className="records-toolbar">
         <div className="records-count"><b>{t(user.role === "teacher" ? "My assigned students" : "All enrolled students")}</b><span> · {formatDate(selectedDate)}</span></div>
-        <label className="table-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search records...")} /></label>
+        <div className="toolbar-actions">
+          <label className="table-search">
+            <Search size={15} />
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search records...")} />
+          </label>
+          <label className="filter-control">
+            <Filter size={15} />
+            <select
+              aria-label={t("Course")}
+              value={selectedCourseId}
+              onChange={(event) => setSelectedCourseId(event.target.value)}
+            >
+              <option value="">{t("All courses")}</option>
+              {availableCourses.map((course) => (
+                <option key={course.id} value={course.id}>{course.name}</option>
+              ))}
+            </select>
+            <ChevronDown size={13} />
+          </label>
+          <label className="filter-control">
+            <Filter size={15} />
+            <select
+              aria-label={t("Batch")}
+              value={selectedBatchId}
+              onChange={(event) => setSelectedBatchId(event.target.value)}
+            >
+              <option value="">{t("All batches")}</option>
+              {filteredBatches.map((batch) => (
+                <option key={batch.id} value={batch.id}>{batch.name}</option>
+              ))}
+            </select>
+            <ChevronDown size={13} />
+          </label>
+        </div>
       </div>
       {user.role === "teacher" && <div className="attendance-month-summary">
         {t("Teachers may edit ground logs only within the last 7 days.")}
       </div>}
       <div className="ground-activity-tabs ground-report-tabs" role="tablist" aria-label={t("Training activities")}>
-        {[["100", "100 m"], ["1600", "1600 m"], ["shotPut", "Shot put"], ["other", "Other"]].map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={activeReportTab === id} className={activeReportTab === id ? "active" : ""} onClick={() => setActiveReportTab(id)}>{t(label)}</button>)}
+        {REPORT_TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={activeReportTab === id} className={activeReportTab === id ? "active" : ""} onClick={() => { setActiveReportTab(id); setInlineError(""); }}>{t(label)}</button>)}
       </div>
-      <div className="ground-table-scroll"><table className="ground-table ground-admin-table"><thead><tr><th>{t("Student")}</th><th>{t("Batch")}</th><th>{t(activeReportTab === "other" ? "Other activities" : activeReportTab === "shotPut" ? "Shot put" : activeReportTab === "100" ? "100 m" : "1600 m")}</th><th>{t("Assessment")}</th><th>{t("Notes")}</th><th>{t("Actions")}</th></tr></thead><tbody>
-        {reportRows.map(({ student, entry, assessment }) => <tr key={student.id}>
-          <td><div className="ground-student-cell"><Avatar {...student} /><div><b>{student.name}</b><small>{student.id}</small></div></div></td>
-          <td>{t(student.batchName || student.batch || "Deleted batch")}</td>
-          <td className={(activeReportTab === "shotPut" && assessment.shotPutLow) || (activeReportTab === "100" && assessment.run100mLow) || (activeReportTab === "1600" && assessment.run1600mLow) ? "ground-low-value" : ""}>{activeReportTab === "other" ? (entry ? getOtherActivitySummary(entry) : "—") : getBestWorstSummary(entry, activeReportTab)}</td>
-          <td><span className={`ground-assessment ground-${assessment.tone}`}><i />{assessment.text}</span></td>
-          <td className="ground-note-cell">{entry?.notes || "—"}</td>
-          <td><button type="button" className="ground-edit-entry-button" title={t(entry ? "Edit training log" : "Add training log")} aria-label={`${t(entry ? "Edit training log" : "Add training log")} — ${student.name}`} onClick={() => setAdminEditing({ student, entry, date: selectedDate })}><Settings2 size={15} /></button></td>
-        </tr>)}
+      {inlineError && <div className="form-error ground-inline-error" role="alert">{inlineError}</div>}
+      <div className="ground-table-scroll"><table className="ground-table ground-admin-table"><thead><tr><th>{t("Student")}</th><th>{firstColHeader}</th><th>{secondColHeader}</th><th className="actions-heading">{t("Actions")}</th></tr></thead><tbody>
+        {reportRows.map(({ student, entry }) => {
+          const values = getRowValues(student.id, entry);
+          const isDirty = Boolean(drafts[draftKey(student.id)]);
+          const isSavingRow = savingStudentId === student.id;
+          return <tr key={student.id}>
+            <td><div className="ground-student-cell"><div><b>{student.name}</b></div></div></td>
+            <td>
+              {isRunningTab || isShotPutTab
+                ? renderMeasurementInput(values, "first", firstColHeader, student, entry)
+                : <input
+                  type="text"
+                  className="ground-inline-text"
+                  maxLength="80"
+                  aria-label={`${firstColHeader} — ${student.name}`}
+                  value={values.first}
+                  placeholder={t("Activity")}
+                  onChange={(event) => updateRowValue(student.id, entry, "first", event.target.value)}
+                  onKeyDown={(event) => event.key === "Enter" && void saveInlineRow(student, entry)}
+                />}
+            </td>
+            <td>
+              {isRunningTab || isShotPutTab
+                ? renderMeasurementInput(values, "second", secondColHeader, student, entry)
+                : <input
+                  type="text"
+                  className="ground-inline-text"
+                  maxLength="500"
+                  aria-label={`${secondColHeader} — ${student.name}`}
+                  value={values.second}
+                  placeholder={t("Details")}
+                  onChange={(event) => updateRowValue(student.id, entry, "second", event.target.value)}
+                  onKeyDown={(event) => event.key === "Enter" && void saveInlineRow(student, entry)}
+                />}
+            </td>
+            <td><div className="row-actions ground-row-actions">
+              <button
+                type="button"
+                className={`button ${isDirty ? "button-dark" : "button-outline"} ground-row-save-button`}
+                disabled={isSavingRow || !student.batchId}
+                title={!student.batchId ? t("Assign a batch before saving ground logs") : t("Save")}
+                onClick={() => void saveInlineRow(student, entry)}
+              >
+                <Check size={13} /> {t(isSavingRow ? "Saving..." : "Save")}
+              </button>
+              <button
+                type="button"
+                className="ground-edit-entry-button"
+                title={t(entry ? "Edit training log" : "Add training log")}
+                aria-label={`${t(entry ? "Edit training log" : "Add training log")} — ${student.name}`}
+                onClick={() => setAdminEditing({ student, entry, date: selectedDate })}
+              >
+                <Settings2 size={15} />
+              </button>
+            </div></td>
+          </tr>;
+        })}
         {orphanedLogs.map((entry) => <tr key={`orphan-${entry.id}`}>
-          <td>{t("Deleted student")}</td><td>{t("Deleted batch")}</td>
-          <td>{activeReportTab === "other" ? getOtherActivitySummary(entry) : activeReportTab === "shotPut" ? getShotPutSummary(entry) : getRunSummary(entry)}</td>
-          <td>—</td><td>{entry.notes || "—"}</td><td>—</td>
+          <td>{t("Deleted student")}</td>
+          <td colSpan="2">{activeReportTab === "other" ? getOtherActivitySummary(entry) : activeReportTab === "shotPut" ? getShotPutSummary(entry) : getRunSummary(entry)}</td>
+          <td><div className="row-actions">—</div></td>
         </tr>)}
-        {comparisonError && <tr><td className="ground-empty" colSpan="6">{comparisonError}</td></tr>}
-        {reportRows.length === 0 && orphanedLogs.length === 0 && !comparisonError && <tr><td className="ground-empty" colSpan="6">{managedStudents.length ? t("No student records match your search.") : t("No training entries for this date yet.")}</td></tr>}
+        {comparisonError && <tr><td className="ground-empty" colSpan="4">{comparisonError}</td></tr>}
+        {reportRows.length === 0 && orphanedLogs.length === 0 && !comparisonError && <tr><td className="ground-empty" colSpan="4">{scopedRows.length ? t("No student records match your search.") : t("No training entries for this date yet.")}</td></tr>}
       </tbody></table></div>
-      <div className="ground-table-footer"><span>{t("Reports submitted")}: <b>{submittedIds.size}</b> / {managedStudents.length}</span><span>{needsAttention.length} {t("Needs attention").toLowerCase()}</span></div>
+      <div className="ground-table-footer"><span>{t("Reports submitted")}: <b>{submittedIds.size}</b> / {scopedRows.length}</span></div>
     </section>
-    {adminEditing && <AdminGroundEntryModal student={adminEditing.student} entry={adminEditing.entry} date={adminEditing.date} onClose={() => setAdminEditing(null)} onSaveEntry={onSaveEntry} locale={locale} />}
+    {adminEditing && <AdminGroundEntryModal student={adminEditing.student} entry={adminEditing.entry} date={adminEditing.date} initialTab={activeReportTab} onClose={() => setAdminEditing(null)} onSaveEntry={onSaveEntry} locale={locale} />}
   </div>;
 }

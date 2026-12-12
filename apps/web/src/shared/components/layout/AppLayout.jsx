@@ -32,7 +32,9 @@ export default function AppLayout() {
   const t = (value) => translate(locale, value);
   const activePage = getActivePage(location.pathname);
   const academyProfile = profiles[0] || {};
-  const academyName = academyProfile.name?.trim() || "Veer Defence Academy";
+  const academyName = user?.role === "prime"
+    ? "Prime Solutions"
+    : academyProfile.name?.trim() || "Veer Defence Academy";
   const academyLogo = academyProfile.logo || "";
 
   useEffect(() => {
@@ -120,7 +122,7 @@ export default function AppLayout() {
         setPasswordModal={setPasswordModalOpen}
         onNavigate={navigateToPage}
       />
-      <div className="content-area"><Outlet /></div>
+      <div className="content-area"><Outlet context={{ academyProfile }} /></div>
       <footer className="app-footer">
         <span>© 2026 {academyName}</span>
         <span><i /> {t("All systems operational")}</span>

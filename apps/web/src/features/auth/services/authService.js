@@ -37,7 +37,10 @@ export async function changePassword(currentPassword, newPassword) {
 }
 
 export async function getPublicBranding() {
-  const response = await apiClient.get("public/branding", { handleAuthErrors: false });
+  const response = await apiClient.get("public/branding", {
+    handleAuthErrors: false,
+    portalMode: "academy",
+  });
   return response?.data ?? response;
 }
 

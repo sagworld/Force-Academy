@@ -5,6 +5,7 @@ import {
   getCurrentUser,
   logout as logoutService,
 } from "../../features/auth/index.js";
+import { getPortalMode, setPortalMode } from "../../services/portalMode.js";
 
 const AuthContext = createContext(null);
 
@@ -37,7 +38,8 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener("auth:session-expired", clearSession);
   }, []);
 
-  async function loginUser(identifier, password) {
+  async function loginUser(identifier, password, portalMode = getPortalMode()) {
+    setPortalMode(portalMode);
     const nextUser = await authenticate(identifier, password);
     setUser(nextUser);
     return nextUser;

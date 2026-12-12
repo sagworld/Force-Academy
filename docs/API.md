@@ -25,8 +25,10 @@ Base URL: `/api/v1`. Requests that change data must include the exact configured
 | `POST /users/:id/reset-password` | Admin | Returns a one-time temporary password. Linked student/trainer reset endpoints return `{ "data": { "loginId": "...", "temporaryPassword": "..." } }`. |
 | `GET /public/branding` | Public | Returns academy name, subtitle, and `hasLogo`. |
 | `GET /public/branding/logo` | Public | Streams only the active academy logo; returns 404 when none is set. Cached for 5 minutes. |
-| `GET /academy-profile` | Signed in | Returns the academy profile. |
+| `GET /academy-profile` | Signed in | Returns the academy profile, including its automatically assigned permanent `academyCode`. |
 | `PUT /academy-profile` | Admin | Updates profile fields and optionally attaches/clears `logoFileId` and `feeQrFileId`. Each ID must reference a pending file with the matching purpose. |
+
+The standard deployment runs in academy mode (`APP_MODE=academy`, the default). A separate Prime portal uses `APP_MODE=prime` and its own database. Prime accounts are provisioned with `npm run prime:user-sql -- --login-id <id> --name <name> --generate-password`; they can access only the Prime paper-setting APIs. Academy accounts cannot sign in to a Prime-mode portal, and Prime accounts cannot use academy APIs.
 
 `/auth/*` responses are marked `Cache-Control: no-store`. Passwords and password hashes are never included in audit details. Login is limited to 20 requests per 10 minutes per client IP; password changes are limited to 10 requests per hour per user. File uploads are limited to 60 requests per hour per user. Limits are enforced atomically in D1. A rejected request returns `429 RATE_LIMITED` with a `Retry-After` header. Login limits are keyed by a SHA-256 digest of `CF-Connecting-IP`; local requests without that header share a fixed local key.
 
@@ -34,16 +36,26 @@ Base URL: `/api/v1`. Requests that change data must include the exact configured
 
 | Resource | Collection methods | Editable fields | List filters and sort fields |
 | --- | --- | --- | --- |
-| Admissions | `GET, POST /admissions`; `GET, PUT, DELETE /admissions/:id`; `POST /admissions/:id/approve` | `name`, `phone`, `email`, `parentPhone`, `courseId`, `batchId`, `courseFeePaise`, `status`, `appliedOn` | Admin only. Filter: `status`. Sort: `code`, `name`, `status`, `appliedOn`, `createdAt`, `updatedAt`, `courseName`. |
+| Admissions | `GET, POST /admissions`; `GET, PUT, DELETE /admissions/:id`; `POST /admissions/:id/approve`; `POST /admissions/:id/unapprove` | `name`, `fatherName`, `motherName`, `dateOfBirth`, `birthPlace`, `gender`, `maritalStatus`, `spouseName`, `address`, `phone`, `email`, `aadhaarNumber`, `casteCategory`, `caste`, `education`, `photoFileId`, `termsAccepted`, `parentPhone`, `courseId`, `batchId`, `courseFeePaise`, `status`, `appliedOn` | Admin only. Filter: `status`. Unfiltered lists omit Approved applications; use `status=Approved` to review them. Sort: `code`, `name`, `status`, `appliedOn`, `createdAt`, `updatedAt`, `courseName`. |
 | Courses | `GET, POST /courses`; `GET, PUT, DELETE /courses/:id`; `POST /courses/:id/restore` | `name`, `defaultFeePaise`, `status` | Filter: `status`. Sort: `name`, `status`, `createdAt`. |
-| Trainers | `GET, POST /trainers`; `GET, PUT, DELETE /trainers/:id`; `POST /trainers/:id/restore`; `POST /trainers/:id/reset-password` | `name`, `email`, `phone`, `specialization`, `roleTitle`, `status`, `color`; create also requires `loginId` | Filter: `status`. Sort: `name`, `status`, `specialization`, `createdAt`. |
+| Trainers | `GET, POST /trainers`; `GET, PUT, DELETE /trainers/:id`; `POST /trainers/:id/restore`; `POST /trainers/:id/reset-password` | `name`, `email`, `phone`, `specialization`, `roleTitle`, `status`, `color`; create also requires `loginId`; create and update may include `batchIds` | Filter: `status`. Sort: `name`, `status`, `specialization`, `createdAt`. |
 | Batches | `GET, POST /batches`; `GET, PUT, DELETE /batches/:id`; `POST /batches/:id/restore` | `name`, `courseId`, `trainerId`, `scheduleText`, `status`, `feePaise` | Filters: `status`, `courseId`, `trainerId`. Sort: `name`, `status`, `courseName`, `createdAt`. |
 | Students | `GET, POST /students`; `GET, PUT, DELETE /students/:id`; `POST /students/:id/restore`; `POST /students/:id/reset-password` | `name`, `email`, `phone`, `parentPhone`, `courseId`, `batchId`, `status`, `joinedOn`, `photoFileId` | Filters: `status`, `courseId`, `batchId`. Sort: `name`, `prn`, `status`, `joinedOn`, `createdAt`. |
-| Notices | `GET, POST /notices`; `GET, PUT, DELETE /notices/:id` | `title`, `description`, `audienceType`, `batchId`, `status`, `publishedOn` | Filters: `status`, `audienceType`, `batchId`. Sort: `title`, `status`, `publishedOn`, `createdAt`. |
+| Notices | `GET, POST /notices`; `GET, PUT, DELETE /notices/:id` | `title`, `description`, `audienceType`, `batchId`, `status`, `publishedOn` | Admins have full access. Teachers can read and create Published notices only for their assigned batches; students can read published notices in scope. Only admins can edit or delete. Filters: `status`, `audienceType`, `batchId`. Sort: `title`, `status`, `publishedOn`, `createdAt`. |
 | Facilities | `GET, POST /facilities`; `GET, PUT, DELETE /facilities/:id` | `name`, `type`, `scheduleText`, `capacity`, `status` | Filters: `status`, `type`. Sort: `name`, `type`, `status`, `createdAt`. |
 | Timetable | `GET, POST /timetable`; `GET, PUT, DELETE /timetable/:id` | `title`, `activityType`, `batchId`, `trainerId`, `dayOfWeek`, `startTime`, `endTime`, `location`, `status` | Filters: `status`, `batchId`, `trainerId`, `dayOfWeek`. Sort: `title`, `dayOfWeek`, `startTime`, `status`, `createdAt`. |
 
-`courseId`, `batchId`, and `trainerId` reference existing non-archived records. Prices are integer paise. Student PRNs are generated as `SCA` plus at least four digits; do not send a PRN in the request. New student and trainer responses include their one-time credentials:
+## Student selections
+
+| Method and path | Access | Notes |
+| --- | --- | --- |
+| `GET /selections` | Admin | Lists selected students with `studentName`, `photoFileId`, and their `post`. |
+| `POST /selections` | Admin | `{ "studentId": "stu_...", "post": "Forward" }`; the student must be active. One student may have different posts, but the same post cannot be added twice for that student. |
+| `DELETE /selections/:id` | Admin | Removes a selection entry. |
+
+The admin dashboard includes all selection entries. Student photos use the existing private student-photo file flow; missing photos display initials.
+
+`courseId`, `batchId`, and `trainerId` reference existing non-archived records. A trainer's optional `batchIds` array assigns multiple active batches to that trainer; a batch can be assigned to only one trainer, and assigning a batch already owned by another trainer returns a conflict. Prices are integer paise. Student PRNs are generated as `SCA` plus at least four digits; do not send a PRN in the request. New student and trainer responses include their one-time credentials:
 
 ```json
 {
@@ -63,7 +75,11 @@ Trainer creation accepts a login ID and returns the analogous `credentials` obje
 
 Admissions are admin-only, including reads. Their application code is server-generated as `ADM-` plus at least four digits. `courseId` and `batchId` may be null while an application is being reviewed; an active `courseId` is required for approval. `courseFeePaise` is optional and non-negative. `PUT` cannot approve an application: allowed status changes are `New` to `Reviewing`, `New` or `Reviewing` to `Not Approved`, and `Not Approved` to `Reviewing`. Approved admissions cannot be edited or deleted.
 
+New applications require `termsAccepted: true`, complete applicant details, a 12-digit `aadhaarNumber`, and a pending `student_photo` `photoFileId`. The server records `termsAcceptedAt` and activates the photo on save. Aadhaar is omitted from create and list responses; an admin-only detail read returns it when needed.
+
 `POST /admissions/:id/approve` creates a new student and linked login; it never merges or updates a possible duplicate. If a non-archived student has the same normalized name and phone, the API returns `409 CONFLICT` with `details.possibleDuplicateStudentId`. An admin may explicitly continue with `POST /admissions/:id/approve?force=true`. Approval returns the student's one-time credentials only on creation:
+
+`POST /admissions/:id/unapprove` returns an Approved application to Reviewing, archives the linked student, disables the linked login, and invalidates its sessions. Student and admission history are retained. The application is detached from the archived student and is available again in the regular admission list; approved applications remain accessible through the `status=Approved` filter until unapproved.
 
 ```json
 {
@@ -217,6 +233,7 @@ Example notice creation:
 ```
 
 For `audienceType: "batch"`, `batchId` is required; all-audience notices must not have a batch ID.
+Teachers must use `audienceType: "batch"` with a batch assigned to their trainer account. They cannot create Draft or academy-wide notices.
 
 Example timetable entry:
 
@@ -274,12 +291,14 @@ Migration `0008_exams_results.sql` adds the exam, batch assignment, question, at
 
 | Method and path | Access | Notes |
 | --- | --- | --- |
-| `GET /exams` | Admin, teacher, student | Paginated; filters `search`, `subject`, `status`; allowlisted sort fields are `title`, `subject`, `scheduledAt`, `durationMinutes`, `status`, and `createdAt`. Admins see all active exams. Teachers see exams they created whose batches are assigned to them. Students see Scheduled exams currently open for their batch and exams they have attempted. Student DTOs never include questions or correct answers. |
+| `GET /exams` | Admin, teacher, student | Paginated; filters `search`, `subject`, `status`; allowlisted sort fields are `title`, `subject`, `scheduledAt`, `durationMinutes`, `status`, and `createdAt`. Admins see academy exams and approved Prime exams; pending/rejected Prime papers are shown in the approval workflow instead. Teachers see exams they created whose batches are assigned to them. Students see open Scheduled exams, upcoming Prime exams after approval, and exams they have attempted. Student DTOs never include questions or correct answers. |
 | `GET /exams/:id` | Admin, owning teacher, eligible student | Admin and owner teacher receive the full exam and `correctIndex`; students receive no question data. Out-of-scope or archived exams return 404. |
-| `POST /exams` | Admin, teacher | Creates a Draft. Requires `title`, `subject`, `scheduledAt`, and `durationMinutes`; optional values are `description`, `closesAt`, `batchIds`, and `attachmentFileId`. Every teacher-selected batch must be assigned to that teacher. |
+| `POST /exams` | Admin | Creates a Draft. Requires `title`, `subject`, `scheduledAt`, and `durationMinutes`; optional values are `description`, `closesAt`, `batchIds`, and `attachmentFileId`. |
 | `PUT /exams/:id` | Admin, owning teacher | Non-empty partial update of exam fields, batch assignments, or attachment. |
 | `PUT /exams/:id/questions` | Admin, owning teacher | Replaces the complete question list. At most 100 questions; text is at most 1,000 characters, and each question has 2–6 options of at most 300 characters. Returns 409 once an attempt exists. |
 | `POST /exams/:id/status` | Admin, owning teacher | `{ "status": "Draft" \| "Scheduled" \| "Closed" }`. Scheduling requires at least one question and one batch. |
+| `GET /exams/approval-queue` | Admin, teacher assigned to every requested batch | Returns pending Prime papers with questions and answer keys for review. |
+| `POST /exams/:id/approval` | Admin, teacher assigned to every requested batch | `{ "status": "Approved" \| "Rejected", "note"?: "..." }`. Approval schedules the exam; rejection leaves it hidden as a Draft. |
 | `DELETE /exams/:id` | Admin | Archives the exam; it does not delete attempts or results. |
 | `POST /exams/:id/start` | Owning student in an assigned batch | Requires an open Scheduled exam. Server sets `startedAt` and `deadlineAt = min(start + duration, closesAt)`. A new attempt returns 201; a repeated start for an InProgress attempt returns 200 with the same deadline. A previously submitted attempt returns 409. Questions contain only `id`, `position`, `text`, and `options`. |
 | `PUT /attempts/:id/answers` | Attempt owner | `{ "answers": [{ "questionId": "...", "selectedIndex": 0 }] }`; validates exam membership and option bounds, then saves all supplied answers in one `json_each` upsert. After deadline, finalizes as AutoSubmitted and returns 409. |
@@ -298,12 +317,34 @@ The daily scheduled handler finalizes at most 200 overdue InProgress attempts pe
 
 Migration `0010_production_hardening.sql` adds the D1-backed `rate_limits` table and its cleanup index. The daily scheduled handler removes at most 200 expired rate-limit rows per run.
 
-Exam audit actions are `exam_created`, `updated`, `archived`, `status_changed`, `questions_replaced`, `attempt_started`, `attempt_submitted`, `attempt_reset`, `results_published`, and `results_unpublished`. Audit details contain IDs, counts, or status only; they never contain question text, answers, or personal data.
+Exam audit actions include `exam_received_for_approval`, `exam_approved`, and `exam_rejected` in addition to `exam_created`, `updated`, `archived`, `status_changed`, `questions_replaced`, `attempt_started`, `attempt_submitted`, `attempt_reset`, `results_published`, and `results_unpublished`. Audit details contain IDs, counts, or status only; they never contain question text, answers, or personal data.
+
+## Prime paper connectors
+
+Each Academy Profile receives a permanent, randomly generated 12-character `academyCode` when its database is migrated. The code identifies that academy and is not an authentication secret. For Prime onboarding, an academy admin separately generates a one-time enrollment code; it expires after 30 minutes and contains no persistent connector token. The Prime portal stores connector URLs and encrypts connector tokens at rest with `CONNECTOR_ENCRYPTION_KEY` (AES-GCM). Configure a random 32-character-or-longer `ACADEMY_CONNECTOR_TOKEN` on each academy Worker. Deployed connector URLs are restricted to HTTPS subdomains of `primesolutions.app`; local development permits only `http://localhost:5173` when `APP_ENV` is `local`. Redirects are rejected.
+
+| Method and path | Access | Notes |
+| --- | --- | --- |
+| `GET /connector/batches` | Academy connector bearer token | Returns non-archived batch IDs and names. |
+| `POST /connector/exams` | Academy connector bearer token | Receives a paper and creates a hidden Draft approval request. `externalId` makes retries idempotent; reusing it for different paper content returns 409. |
+| `GET /connector/exams/:externalId` | Academy connector bearer token | Returns `Pending`, `Approved`, or `Rejected` for Prime status synchronization. |
+| `POST /connector/invitations` | Academy admin session | Issues a single-use code for the academy's `APP_ORIGIN`; code expires after 30 minutes and returns `academyCode` for reference. |
+| `POST /connector/enroll` | One-time enrollment code | Server-to-server claim; returns the academy name and connector token to the Prime Worker once. Browser-origin requests are rejected. |
+| `GET /prime/academies` | Prime account | Lists registered academies. |
+| `POST /prime/academies/connect` | Prime account | Accepts `{ "code" }`, claims the enrollment code, fetches the academy name, and stores the connector token encrypted. |
+| `POST /prime/academies` | Prime account | Legacy direct registration endpoint for operator provisioning; the UI uses the one-time code flow. |
+| `GET /prime/academies/:id/batches` | Prime account | Fetches the target academy's current batch list over the authenticated connector. |
+| `GET /prime/exams` | Prime account | Lists the latest 100 sent papers and approval states. |
+| `POST /prime/exams` | Prime account | Sends a paper and its questions/batches to the selected academy for approval. |
+| `POST /prime/exams/:id/send` | Prime account | Retries a paper whose initial transfer failed. Retries reuse the same external ID. |
+| `POST /prime/exams/:id/sync` | Prime account | Refreshes an academy's decision state. |
+
+Exam connector requests use `Authorization: Bearer <token>` and do not use academy session cookies. Enrollment codes are single-use, short-lived, and exchanged directly between the Prime and Academy Workers; the persistent token is encrypted before it is saved in Prime D1. The permanent academy code is only an identifier and cannot be used to connect without a valid enrollment code. Transferred papers remain Draft and invisible to students until an academy admin or a teacher assigned to every selected batch approves them. The academy database retains its existing users and student records; the Prime database stores only paper content, connector settings, and transfer status.
 
 ## Read scopes and deletion
 
 - Admins can read and manage all records.
-- Teachers read assigned batches, students in those batches, their own trainer DTO, timetable entries for their assigned batches or themselves, and published global or assigned-batch notices. They can read courses and facilities.
+- Teachers read assigned batches, students in those batches, their own trainer DTO, timetable entries for their assigned batches or themselves, and published global or assigned-batch notices. They can read courses and facilities, and create Published notices only for their assigned batches.
 - Students read their own student record, batch and timetable, published global or own-batch notices, courses and facilities. Their trainer response contains only `name` and `specialization`.
 - Out-of-scope detail reads return `404 NOT_FOUND`.
 - Courses, trainers, batches, and students are archived by `DELETE` and restored through the matching `POST /:id/restore` endpoint. A batch cannot be archived while active students remain; a trainer cannot be archived while assigned to an active batch; a course cannot be archived while active batches or students use it.

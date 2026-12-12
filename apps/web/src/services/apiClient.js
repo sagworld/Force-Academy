@@ -1,9 +1,11 @@
-function apiUrl(path) {
+import { getPortalMode } from "./portalMode.js";
+
+function apiUrl(path, portalMode = getPortalMode()) {
   const normalizedPath = String(path).replace(/^\/+/, "");
   const versionedPath = normalizedPath.startsWith("api/v1/")
     ? normalizedPath
     : `api/v1/${normalizedPath}`;
-  return `/${versionedPath}`;
+  return `${portalMode === "prime" ? "/prime-api" : ""}/${versionedPath}`;
 }
 
 function dispatchClientEvent(name, detail) {
@@ -24,7 +26,7 @@ export class ApiError extends Error {
 }
 
 async function request(path, options = {}) {
-  const { responseType, handleAuthErrors = true, ...requestOptions } = options;
+  const { responseType, handleAuthErrors = true, portalMode, ...requestOptions } = options;
   const headers = new Headers(options.headers || {});
   headers.set("Accept", "application/json");
 
@@ -38,7 +40,7 @@ async function request(path, options = {}) {
 
   let response;
   try {
-    response = await fetch(apiUrl(path), {
+    response = await fetch(apiUrl(path, portalMode), {
       ...requestOptions,
       credentials: "same-origin",
       headers,

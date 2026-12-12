@@ -7,7 +7,11 @@ dist/
 apps/api/.local.sqlite
 apps/api/.wrangler/
 apps/api/.dev.vars
+apps/api/prime-local/.dev.vars
+apps/api/prime-local/.wrangler/
+apps/api/prime-local/create-prime-user.sql
 create-admin.sql
+create-prime-user.sql
 reset-admin-password.sql
 disable-user.sql
 backups/

@@ -19,9 +19,16 @@ export async function getAttendanceForUser(user) {
   return (await attendanceService.list({ user, page: 1, pageSize: 100 })).data;
 }
 
-export async function getAttendanceRoster(batchId, date) {
+export async function getAttendanceRoster(batchId, date, options = {}) {
+  const sessionType = options.sessionType || "academy";
+  const params = {
+    sessionType,
+    date,
+    ...(sessionType === "academy" && batchId ? { batchId } : {}),
+    ...(sessionType === "academy" && options.courseId ? { courseId: options.courseId } : {}),
+  };
   const response = await apiClient.get(
-    `attendance/roster${queryString({ batchId, date })}`,
+    `attendance/roster${queryString(params)}`,
   );
   if (!Array.isArray(response?.data)) {
     throw new Error("The attendance roster response must contain a data array.");
@@ -34,10 +41,12 @@ export async function getAttendanceSummary(filters = {}) {
   return response?.data ?? response;
 }
 
-export async function saveAttendanceRecords(date, batchId, records) {
+export async function saveAttendanceRecords(date, batchId, records, options = {}) {
+  const sessionType = options.sessionType || "academy";
   return apiClient.post("attendance/batch-save", {
     date,
-    batchId,
+    sessionType,
+    ...(sessionType === "academy" ? { batchId } : { batchId: null }),
     records: records.map(({ studentId, status }) => ({ studentId, status })),
   });
 }

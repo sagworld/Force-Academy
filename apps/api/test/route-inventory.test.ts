@@ -8,9 +8,10 @@ import { testOrigin } from "./helpers/fixtures.js";
 type Role = AuthenticatedUser["role"];
 type Access = readonly Role[] | "public";
 
-const anySignedIn: readonly Role[] = ["admin", "teacher", "student"];
+const anySignedIn: readonly Role[] = ["admin", "teacher", "student", "prime"];
 const adminOnly: readonly Role[] = ["admin"];
 const managers: readonly Role[] = ["admin", "teacher"];
+const primeOnly: readonly Role[] = ["prime"];
 const expectedRoutes = new Map<string, Access>();
 
 function route(method: string, path: string, access: Access): void {
@@ -27,8 +28,21 @@ route("POST", "/api/v1/auth/change-password", anySignedIn);
 route("POST", "/api/v1/users/:id/reset-password", adminOnly);
 route("GET", "/api/v1/public/branding", "public");
 route("GET", "/api/v1/public/branding/logo", "public");
+route("GET", "/api/v1/connector/batches", "public");
+route("POST", "/api/v1/connector/exams", "public");
+route("GET", "/api/v1/connector/exams/:externalId", "public");
+route("GET", "/api/v1/prime/academies", primeOnly);
+route("POST", "/api/v1/prime/academies", primeOnly);
+route("GET", "/api/v1/prime/academies/:id/batches", primeOnly);
+route("GET", "/api/v1/prime/exams", primeOnly);
+route("POST", "/api/v1/prime/exams", primeOnly);
+route("POST", "/api/v1/prime/exams/:id/send", primeOnly);
+route("POST", "/api/v1/prime/exams/:id/sync", primeOnly);
 route("GET", "/api/v1/academy-profile", anySignedIn);
 route("PUT", "/api/v1/academy-profile", adminOnly);
+route("GET", "/api/v1/selections", adminOnly);
+route("POST", "/api/v1/selections", adminOnly);
+route("DELETE", "/api/v1/selections/:id", adminOnly);
 
 for (const resource of [
   "courses",
@@ -41,7 +55,7 @@ for (const resource of [
 ]) {
   route("GET", `/api/v1/${resource}`, anySignedIn);
   route("GET", `/api/v1/${resource}/:id`, anySignedIn);
-  route("POST", `/api/v1/${resource}`, adminOnly);
+  route("POST", `/api/v1/${resource}`, resource === "notices" ? managers : adminOnly);
   route("PUT", `/api/v1/${resource}/:id`, adminOnly);
   route("DELETE", `/api/v1/${resource}/:id`, adminOnly);
 }
@@ -58,6 +72,7 @@ for (const [method, path] of [
   ["PUT", "/api/v1/admissions/:id"],
   ["DELETE", "/api/v1/admissions/:id"],
   ["POST", "/api/v1/admissions/:id/approve"],
+  ["POST", "/api/v1/admissions/:id/unapprove"],
 ]) {
   route(method, path, adminOnly);
 }
@@ -80,6 +95,11 @@ for (const [method, path] of [
   ["PUT", "/api/v1/fees/payments/:id"],
   ["GET", "/api/v1/fees/plans/:studentId"],
   ["PUT", "/api/v1/fees/plans/:studentId"],
+  ["PUT", "/api/v1/fees/plans/:studentId/itemized"],
+  ["GET", "/api/v1/fees/settings"],
+  ["PUT", "/api/v1/fees/settings"],
+  ["GET", "/api/v1/fees/monthly/preview"],
+  ["POST", "/api/v1/fees/monthly/generate"],
   ["GET", "/api/v1/fees/summary"],
   ["GET", "/api/v1/fees/overview"],
 ]) {
@@ -98,6 +118,8 @@ route("PATCH", "/api/v1/notes/:id/publication", anySignedIn);
 for (const [method, path] of [
   ["GET", "/api/v1/exams"],
   ["POST", "/api/v1/exams"],
+  ["GET", "/api/v1/exams/approval-queue"],
+  ["POST", "/api/v1/exams/:id/approval"],
   ["GET", "/api/v1/exams/:id/attempts"],
   ["PUT", "/api/v1/exams/:id/questions"],
   ["POST", "/api/v1/exams/:id/status"],
@@ -122,7 +144,12 @@ for (const [method, path] of [
   ["PUT", "/api/v1/ground/targets"],
   ["GET", "/api/v1/dashboard"],
 ]) {
-  route(method, path, anySignedIn);
+  route(method, path, method === "POST" && path === "/api/v1/exams"
+    ? adminOnly
+    : method === "GET" && path === "/api/v1/exams/approval-queue"
+      || method === "POST" && path === "/api/v1/exams/:id/approval"
+      ? managers
+      : anySignedIn);
 }
 
 const productionRoutes = createApp().routes.filter(

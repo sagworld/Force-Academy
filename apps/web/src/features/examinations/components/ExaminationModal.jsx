@@ -14,7 +14,9 @@ function istInputToIso(value) {
   return date.toISOString();
 }
 
-export function ExaminationModal({ record, batches = [], onClose, onSave, locale }) {
+export function ExaminationModal({
+  record, batches = [], onClose, onSave, locale, connectorMode = false,
+}) {
   const t = (value) => translate(locale, value);
   const formRef = useRef(null);
   const [questions, setQuestions] = useState(() => record?.questions?.length
@@ -174,7 +176,7 @@ export function ExaminationModal({ record, batches = [], onClose, onSave, locale
         closesAt,
         durationMinutes: Number(values.durationMinutes),
         batchIds: selectedBatchIds,
-        attachmentFileId: attachmentFileId || null,
+        ...(!connectorMode ? { attachmentFileId: attachmentFileId || null } : {}),
         questions: filledQuestions.map((question) => ({
           text: question.text.trim(),
           options: question.options.map((option) => option.trim()),
@@ -242,7 +244,7 @@ export function ExaminationModal({ record, batches = [], onClose, onSave, locale
         ))}
         {batches.length === 0 && <span>{t("No assigned batches are available.")}</span>}
       </fieldset>
-      <div className="examination-notes-generator">
+      {!connectorMode && <div className="examination-notes-generator">
         <div className="examination-notes-copy">
           <b>{t("Attach exam file")}</b>
           <span>{t("PDF, TXT, MD, DOC, or DOCX · up to 5 MB")}</span>
@@ -252,7 +254,7 @@ export function ExaminationModal({ record, batches = [], onClose, onSave, locale
           <Upload size={16} /><span>{isUploading ? t("Uploading...") : t("Choose exam file")}</span>
           <input type="file" accept=".pdf,.txt,.md,.doc,.docx" onChange={handleAttachment} disabled={isUploading} />
         </label>
-      </div>
+      </div>}
       <div className="examination-notes-generator">
         <div className="examination-notes-copy">
           <b>{t("Review notes and suggest questions")}</b>
@@ -322,13 +324,13 @@ export function ExaminationModal({ record, batches = [], onClose, onSave, locale
         <button type="button" className="button button-outline" onClick={onClose} disabled={isSaving}>
           {t("Cancel")}
         </button>
-        <button type="button" className="button button-outline" disabled={isSaving || isUploading || isReadingNotes}
+        {!connectorMode && <button type="button" className="button button-outline" disabled={isSaving || isUploading || isReadingNotes}
           onClick={(event) => submit(event, "Draft")}>
           {t("Save draft")}
-        </button>
+        </button>}
         <button type="button" className="button button-dark" disabled={isSaving || isUploading || isReadingNotes}
           onClick={(event) => submit(event, "Scheduled")}>
-          <Check size={15} />{t("Schedule")}
+          <Check size={15} />{t(connectorMode ? "Send for approval" : "Schedule")}
         </button>
       </div>
     </form>

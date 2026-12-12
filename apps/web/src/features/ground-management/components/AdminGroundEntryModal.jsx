@@ -4,11 +4,12 @@ import { Check, X } from "lucide-react";
 
 import { translate } from "../../../shared/i18n/index.js";
 import { createEmptyGroundForm, normalizeGroundEntry } from "../../../shared/utils/index.js";
+import { GroundActivityTabs } from "./GroundActivityTabs.jsx";
 
 
 
 
-export function AdminGroundEntryModal({ student, entry, date, onClose, onSaveEntry, locale }) {
+export function AdminGroundEntryModal({ student, entry, date, initialTab = "1600", onClose, onSaveEntry, locale }) {
   const t = (value) => translate(locale, value);
   const [form, setForm] = useState(() => entry ? normalizeGroundEntry(entry) : createEmptyGroundForm());
   const [formError, setFormError] = useState("");
@@ -27,7 +28,7 @@ export function AdminGroundEntryModal({ student, entry, date, onClose, onSaveEnt
   }
   function submit(event) {
     event.preventDefault();
-    const runs = form.runs.filter((run) => run.timeSeconds !== "" || ![100, 1600].includes(Number(run.distanceMeters)));
+    const runs = form.runs.filter((run) => run.timeSeconds !== "" || ![100, 1600, 5000, 10000].includes(Number(run.distanceMeters)));
     if (runs.length > 20 || runs.some((run) => run.distanceMeters === "" || run.timeSeconds === "")
       || runs.some((run) => !Number.isInteger(Number(run.distanceMeters)) || !Number.isFinite(Number(run.timeSeconds))
         || Number(run.distanceMeters) < 1 || Number(run.distanceMeters) > 10000
@@ -73,7 +74,7 @@ export function AdminGroundEntryModal({ student, entry, date, onClose, onSaveEnt
     <form className="ground-entry-modal" onSubmit={submit}>
       <div className="modal-heading"><div><span className="modal-kicker">{t("STUDENT TRAINING LOG")}</span><h2>{student.name}</h2><p>{date}</p></div><button type="button" className="icon-button" onClick={onClose} aria-label={t("Close dialog")}><X size={19} /></button></div>
       <div className="ground-entry-modal-body">
-        <GroundActivityTabs form={form} analysis={entry?.analysis} updateActivityRow={updateActivityRow} removeActivityRow={removeActivityRow} addActivityRow={addActivityRow} locale={locale} />
+        <GroundActivityTabs form={form} analysis={entry?.analysis} initialTab={initialTab} updateActivityRow={updateActivityRow} removeActivityRow={removeActivityRow} addActivityRow={addActivityRow} locale={locale} />
         <label className="field-label ground-notes-field">{t("Practice notes (optional)")}<textarea value={form.notes} onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))} rows="3" maxLength="1000" placeholder={t("Practice notes (optional)")} /></label>
         {formError && <div className="form-error ground-form-error" role="alert">{formError}</div>}
       </div>

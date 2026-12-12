@@ -3,7 +3,7 @@ import { translate } from "../../../shared/i18n/index.js";
 import { formatFeeAmount, displayPaymentDate } from "../../../shared/utils/index.js";
 import { StatusPill } from "../../../shared/components/ui/index.js";
 
-export function StudentFeesPayments({ summary, payments, feeQrUrl, onReceipt, locale }) {
+export function StudentFeesPayments({ summary, feePlan, payments, onReceipt, locale }) {
   const t = (value) => translate(locale, value);
 
   return <div className="data-page student-fees-page">
@@ -13,12 +13,20 @@ export function StudentFeesPayments({ summary, payments, feeQrUrl, onReceipt, lo
       <div className="metric-card"><div className="metric-top">{t("Paid so far")}</div><div className="metric-value">{formatFeeAmount(summary?.paid ?? 0)}</div></div>
       <div className="metric-card"><div className="metric-top">{t("Balance due")}</div><div className="metric-value">{summary?.balance == null ? "—" : formatFeeAmount(summary.balance)}</div></div>
     </div>
-    <div className="student-fee-grid">
-      <section className="panel fee-qr-panel">
-        <div className="panel-heading"><div><h2>{t("Payment QR code")}</h2><p>{feeQrUrl ? t("Scan to make a fee payment.") : t("The academy has not added a payment QR code yet.")}</p></div></div>
-        {feeQrUrl && <img src={feeQrUrl} alt={t("Academy fee payment QR code")} style={{ width: 220, height: 220, objectFit: "contain" }} />}
-      </section>
-      <section className="panel student-fee-history">
+    <section className="panel fee-charge-breakdown">
+      <div className="panel-heading"><div><h2>{t("Fee breakdown")}</h2><p>{t("Your course, monthly services, and other charges.")}</p></div></div>
+      <div className="table-scroll"><table className="data-table">
+        <thead><tr><th>{t("Fee type")}</th><th>{t("Description")}</th><th>{t("Billing period")}</th><th>{t("Amount")}</th></tr></thead>
+        <tbody>
+          {(feePlan?.charges || []).map((charge) => <tr key={charge.id}>
+            <td>{t(charge.category)}</td><td>{charge.description}</td>
+            <td>{charge.billingMonth || t("One-time")}</td><td>{formatFeeAmount(charge.amount)}</td>
+          </tr>)}
+          {!feePlan?.charges?.length && <tr><td className="empty-row" colSpan="4">{t("No itemized charges yet.")}</td></tr>}
+        </tbody>
+      </table></div>
+    </section>
+    <section className="panel student-fee-history">
         <div className="panel-heading"><div><h2>{t("Your payment history")}</h2><p>{t(summary?.feeStatus || "No plan")}</p></div></div>
         <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("Payment date")}</th><th>{t("Description")}</th><th>{t("Amount")}</th><th>{t("Payment")}</th><th>{t("Receipt")}</th></tr></thead><tbody>
           {payments.map((payment) => <tr key={payment.id}>
@@ -28,7 +36,6 @@ export function StudentFeesPayments({ summary, payments, feeQrUrl, onReceipt, lo
           </tr>)}
           {payments.length === 0 && <tr><td className="empty-row" colSpan="5">{t("No payment records yet.")}</td></tr>}
         </tbody></table></div>
-      </section>
-    </div>
+    </section>
   </div>;
 }

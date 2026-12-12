@@ -276,4 +276,70 @@ describe("B5 fees and payments APIs", () => {
     });
     expect(result.meta).toMatchObject({ total: 1, pageSize: 1 });
   });
+
+  it("saves itemized fees and bills enabled Mess or Hostel services once per month", async () => {
+    const studentId = getFixtures().users.student.studentId!;
+    const rates = await request("/api/v1/fees/settings", actor("admin"), {
+      method: "PUT", body: { messMonthlyPaise: 50000, hostelMonthlyPaise: 25000, otherFeePaise: 8000 },
+    });
+    expect(rates.status).toBe(200);
+    const newPlan = await data<{ totalPaise: number | null; otherDefaultFeePaise: number }>(
+      await request(`/api/v1/fees/plans/${studentId}`, actor("admin")),
+    );
+    expect(newPlan).toMatchObject({ totalPaise: null, otherDefaultFeePaise: 8000 });
+    const savedPlan = await request(`/api/v1/fees/plans/${studentId}/itemized`, actor("admin"), {
+      method: "PUT",
+      body: {
+        courseFeePaise: 100000,
+        booksFeePaise: 1500, booksDescription: "Course books",
+        kitFeePaise: 0, kitDescription: "Kit",
+        otherFeePaise: 0, otherDescription: "Other fee",
+        messEnabled: true, messMonthlyPaise: 50000,
+        hostelEnabled: false, hostelMonthlyPaise: 25000,
+      },
+    });
+    expect(savedPlan.status).toBe(200);
+    expect(await data<{
+      totalPaise: number;
+      otherDefaultFeePaise: number;
+      charges: Array<{ category: string; amountPaise: number }>;
+    }>(savedPlan))
+      .toMatchObject({
+        totalPaise: 101500,
+        otherDefaultFeePaise: 8000,
+        charges: expect.arrayContaining([
+          expect.objectContaining({ category: "Course", amountPaise: 100000 }),
+          expect.objectContaining({ category: "Books", amountPaise: 1500 }),
+        ]),
+      });
+    const studentPlan = await request(`/api/v1/fees/plans/${studentId}`, actor("student"));
+    expect(studentPlan.status).toBe(200);
+    expect((await data<{ charges: Array<{ category: string }> }>(studentPlan)).charges)
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ category: "Course" }),
+        expect.objectContaining({ category: "Books" }),
+      ]));
+    expect((await request("/api/v1/fees/settings", actor("teacher"))).status).toBe(404);
+
+    const previewPath = "/api/v1/fees/monthly/preview?month=2026-12";
+    const before = await data<{ studentsToAdd: number; chargesToAdd: number; amountToAddPaise: number }>(
+      await request(previewPath, actor("admin")),
+    );
+    expect(before).toMatchObject({ studentsToAdd: 1, chargesToAdd: 1, amountToAddPaise: 50000 });
+    const generated = await request("/api/v1/fees/monthly/generate", actor("admin"), {
+      method: "POST", body: { month: "2026-12" },
+    });
+    expect(generated.status).toBe(200);
+    expect(await data<{ chargesToAdd: number; alreadyGeneratedCount: number; alreadyGeneratedPaise: number }>(generated))
+      .toMatchObject({ chargesToAdd: 0, alreadyGeneratedCount: 1, alreadyGeneratedPaise: 50000 });
+
+    const repeated = await request("/api/v1/fees/monthly/generate", actor("admin"), {
+      method: "POST", body: { month: "2026-12" },
+    });
+    expect(repeated.status).toBe(200);
+    const summary = await data<{ totalPaise: number; balancePaise: number }>(
+      await request(`/api/v1/fees/summary?studentId=${studentId}`, actor("admin")),
+    );
+    expect(summary).toMatchObject({ totalPaise: 151500, balancePaise: 151500 });
+  });
 });

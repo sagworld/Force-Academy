@@ -5,6 +5,8 @@ export {
 } from "./services/paymentService.js";
 export {
   getStudentFeeAmounts, getStudentFeeAmountsForUser, getStudentFeePlan, setStudentFee,
+  saveItemizedStudentFeePlan, getFeeSettings, setFeeSettings, getMonthlyFeePreview,
+  generateMonthlyFees,
 } from "./services/feeSettingsService.js";
 export { default as useFeeSettings } from "./hooks/useFeeSettings.js";
 export { StudentFeesPayments } from "./components/StudentFeesPayments.jsx";

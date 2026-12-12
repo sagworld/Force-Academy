@@ -65,6 +65,7 @@ const updateProfileSchema = z
     address: z.string().trim().max(500),
     phone: z.string().trim().max(40),
     email: z.string().trim().max(254).email(),
+    instagramId: z.string().trim().max(120).optional(),
     logoFileId: z.string().trim().min(1).max(64).nullable().optional(),
     feeQrFileId: z.string().trim().min(1).max(64).nullable().optional(),
     settings: profileSettingsSchema.optional(),
@@ -74,6 +75,7 @@ const updateProfileSchema = z
 interface LoginRow {
   id: string;
   role: "admin" | "teacher" | "student";
+  portal_type: "academy" | "prime";
   login_id: string;
   name: string;
   password_hash: string;
@@ -92,6 +94,8 @@ interface AcademyProfileRow {
   address: string;
   phone: string;
   email: string;
+  instagram_id: string;
+  academy_code: string;
   logo_file_id: string | null;
   fee_qr_file_id: string | null;
   settings: string;
@@ -148,6 +152,8 @@ function toAcademyProfile(row: AcademyProfileRow) {
     address: row.address,
     phone: row.phone,
     email: row.email,
+    instagramId: row.instagram_id,
+    academyCode: row.academy_code,
     logoFileId: row.logo_file_id,
     feeQrFileId: row.fee_qr_file_id,
     settings: parsedSettings.data,
@@ -171,7 +177,7 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
     const body = await parseBody(context, loginSchema);
 
     const user = await context.env.DB.prepare(
-      `SELECT id, role, login_id, name, password_hash, must_change_password, status,
+      `SELECT id, role, portal_type, login_id, name, password_hash, must_change_password, status,
               student_id, trainer_id, failed_attempts, locked_until
        FROM users WHERE login_id = ? LIMIT 1`,
     )
@@ -188,7 +194,8 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
       user?.locked_until !== null &&
       user?.locked_until !== undefined &&
       Date.parse(user.locked_until) > now.getTime();
-    const eligible = user?.status === "active" && !currentlyLocked;
+    const eligible = user?.status === "active" && !currentlyLocked
+      && user.portal_type === (context.env.APP_MODE ?? "academy");
 
     if (!user || !passwordMatches || !eligible) {
       if (user && user.status === "active" && !currentlyLocked) {
@@ -266,7 +273,7 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
     context.header("Set-Cookie", sessionCookie(token));
     const loggedInUser = authenticatedUserData({
       id: user.id,
-      role: user.role,
+      role: user.portal_type === "prime" ? "prime" : user.role,
       loginId: user.login_id,
       name: user.name,
       mustChangePassword: user.must_change_password === 1,
@@ -376,21 +383,25 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
   );
 
   app.get("/api/v1/public/branding", async (context) => {
+    if (context.env.APP_MODE === "prime") {
+      return context.json({ data: { name: "Prime Solutions", subtitle: "", instagramId: "", hasLogo: false } });
+    }
     const profile = await context.env.DB.prepare(
-      `SELECT name, subtitle, EXISTS (
+      `SELECT name, subtitle, instagram_id AS instagramId, EXISTS (
          SELECT 1 FROM files
          WHERE files.id = academy_profile.logo_file_id
            AND files.status = 'active' AND files.purpose = 'logo'
        ) AS hasLogo
        FROM academy_profile WHERE id = 1`,
-    ).first<{ name: string; subtitle: string; hasLogo: number }>();
+    ).first<{ name: string; subtitle: string; instagramId: string; hasLogo: number }>();
     if (!profile) throw new Error("Academy profile seed row is missing");
     return context.json({ data: { ...profile, hasLogo: profile.hasLogo === 1 } });
   });
 
   app.get("/api/v1/academy-profile", requireAuth, async (context) => {
     const profile = await context.env.DB.prepare(
-      `SELECT id, name, subtitle, address, phone, email, logo_file_id, fee_qr_file_id, settings
+      `SELECT id, name, subtitle, address, phone, email, instagram_id, academy_code,
+              logo_file_id, fee_qr_file_id, settings
        FROM academy_profile WHERE id = 1`,
     ).first<AcademyProfileRow>();
     if (!profile) throw new Error("Academy profile seed row is missing");
@@ -401,9 +412,15 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
     const body = await parseBody(context, updateProfileSchema);
     const actor = authenticatedUser(context);
     const currentProfile = await context.env.DB.prepare(
-      `SELECT id, settings, logo_file_id AS logoFileId, fee_qr_file_id AS feeQrFileId
+      `SELECT id, settings, instagram_id AS instagramId, logo_file_id AS logoFileId, fee_qr_file_id AS feeQrFileId
        FROM academy_profile WHERE id = 1`,
-    ).first<{ id: number; settings: string; logoFileId: string | null; feeQrFileId: string | null }>();
+    ).first<{
+      id: number;
+      settings: string;
+      instagramId: string;
+      logoFileId: string | null;
+      feeQrFileId: string | null;
+    }>();
     if (!currentProfile) throw new Error("Academy profile seed row is missing");
     const logoFile = body.logoFileId !== undefined && body.logoFileId !== currentProfile.logoFileId
       ? await assertAttachableFile(context.env.DB, body.logoFileId, "logo", actor)
@@ -411,13 +428,14 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
     const feeQrFile = body.feeQrFileId !== undefined && body.feeQrFileId !== currentProfile.feeQrFileId
       ? await assertAttachableFile(context.env.DB, body.feeQrFileId, "fee_qr", actor)
       : null;
+    const instagramId = body.instagramId === undefined ? currentProfile.instagramId : body.instagramId;
     const logoFileId = body.logoFileId === undefined ? currentProfile.logoFileId : body.logoFileId;
     const feeQrFileId = body.feeQrFileId === undefined ? currentProfile.feeQrFileId : body.feeQrFileId;
     const at = new Date().toISOString();
     const statements = [
       context.env.DB.prepare(
         `UPDATE academy_profile
-         SET name = ?, subtitle = ?, address = ?, phone = ?, email = ?, settings = ?,
+         SET name = ?, subtitle = ?, address = ?, phone = ?, email = ?, instagram_id = ?, settings = ?,
              logo_file_id = ?, fee_qr_file_id = ?, updated_at = ?
          WHERE id = 1`,
       ).bind(
@@ -426,6 +444,7 @@ export function registerAuthRoutes(app: Hono<AppEnvironment>): void {
         body.address,
         body.phone,
         body.email,
+        instagramId,
         body.settings ? JSON.stringify(body.settings) : currentProfile.settings,
         logoFileId,
         feeQrFileId,

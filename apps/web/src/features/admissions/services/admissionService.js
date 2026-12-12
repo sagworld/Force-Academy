@@ -31,3 +31,7 @@ export async function approveAdmission(id, { force = false } = {}) {
   const response = await apiClient.post(`admissions/${encodeURIComponent(id)}/approve${suffix}`, {});
   return response?.data ?? response;
 }
+export async function unapproveAdmission(id) {
+  const response = await apiClient.post(`admissions/${encodeURIComponent(id)}/unapprove`, {});
+  return response?.data ?? response;
+}

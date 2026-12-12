@@ -159,7 +159,8 @@ export function createCollectionService(collectionName, selectForUser, {
   async function update(id, patch, options = {}) {
     if (!useMock) {
       const suffix = options.force ? "?force=true" : "";
-      const response = await apiClient.put(`${endpoint}/${encodeURIComponent(id)}${suffix}`, mapper.toApi(patch));
+      const toPayload = mapper.toUpdateApi || mapper.toApi;
+      const response = await apiClient.put(`${endpoint}/${encodeURIComponent(id)}${suffix}`, toPayload(patch));
       return mapper.fromApi(response?.data ?? response);
     }
     await mockDelay();

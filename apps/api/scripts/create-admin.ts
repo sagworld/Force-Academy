@@ -15,10 +15,13 @@ function parseArguments(args: string[]): {
   loginId: string;
   name: string;
   generate: boolean;
+  portalType: "academy" | "prime";
 } {
   let loginId: string | undefined;
   let name: string | undefined;
   let generate = false;
+  let portalType: "academy" | "prime" = "academy";
+  let portalSpecified = false;
   for (let index = 0; index < args.length; index += 1) {
     const option = args[index];
     if (option === "--generate-password") {
@@ -37,15 +40,24 @@ function parseArguments(args: string[]): {
         name = value;
       }
       index += 1;
+    } else if (option === "--portal") {
+      if (portalSpecified) throw new Error("Duplicate --portal option");
+      const value = args[index + 1];
+      if (value !== "academy" && value !== "prime") {
+        throw new Error("--portal must be academy or prime");
+      }
+      portalType = value;
+      portalSpecified = true;
+      index += 1;
     } else {
       throw new Error(`Unknown option: ${option}`);
     }
   }
 
   if (loginId === undefined || name === undefined) {
-    throw new Error("Usage: create-admin.ts --login-id <id> --name <name> [--generate-password]");
+    throw new Error("Usage: create-admin.ts --login-id <id> --name <name> [--portal academy|prime] [--generate-password]");
   }
-  return { ...cliSchema.parse({ loginId, name }), generate };
+  return { ...cliSchema.parse({ loginId, name }), generate, portalType };
 }
 
 function promptHiddenPassword(): Promise<string> {
@@ -98,7 +110,7 @@ function sqlString(value: string): string {
 }
 
 async function main(): Promise<void> {
-  const { loginId, name, generate } = parseArguments(process.argv.slice(2));
+  const { loginId, name, generate, portalType } = parseArguments(process.argv.slice(2));
   const pepper = process.env.PEPPER;
   if (!pepper) {
     throw new Error("Set PEPPER to the same value as the production Worker secret");
@@ -114,19 +126,20 @@ async function main(): Promise<void> {
   const passwordHash = await hashPassword(password, pepper);
   const sql = `INSERT INTO users (
   id, role, login_id, name, password_hash, must_change_password, status,
-  student_id, trainer_id, failed_attempts, locked_until, created_at, updated_at
+  student_id, trainer_id, failed_attempts, locked_until, created_at, updated_at, portal_type
 ) VALUES (
   ${sqlString(id)}, 'admin', ${sqlString(loginId)}, ${sqlString(name)},
   ${sqlString(passwordHash)}, 1, 'active', NULL, NULL, 0, NULL,
-  ${sqlString(now)}, ${sqlString(now)}
+  ${sqlString(now)}, ${sqlString(now)}, ${sqlString(portalType)}
 );
 `;
 
-  await writeFile("create-admin.sql", sql, { encoding: "utf8", flag: "wx", mode: 0o600 });
+  const outputFile = portalType === "prime" ? "create-prime-user.sql" : "create-admin.sql";
+  await writeFile(outputFile, sql, { encoding: "utf8", flag: "wx", mode: 0o600 });
   if (generate) {
-    process.stdout.write(`Temporary admin password (shown once): ${password}\n`);
+    process.stdout.write(`Temporary ${portalType} portal password (shown once): ${password}\n`);
   }
-  process.stdout.write("Wrote create-admin.sql. Apply it only with the pinned production Wrangler command.\n");
+  process.stdout.write(`Wrote ${outputFile}. Apply it only with the pinned Wrangler command.\n`);
 }
 
 main().catch((error: unknown) => {

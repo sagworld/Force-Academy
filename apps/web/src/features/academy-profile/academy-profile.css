@@ -1,0 +1,140 @@
+.academy-code-panel.records-panel {
+  padding: 24px;
+}
+
+.academy-code-panel__header {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  margin-bottom: 20px;
+}
+
+.academy-code-panel__icon {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #dcebe0;
+  border-radius: 12px;
+  color: #34734f;
+  background: #f0f7f1;
+}
+
+.academy-code-panel__eyebrow {
+  color: #6f8e78;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.1px;
+}
+
+.academy-code-panel__header h2 {
+  margin: 3px 0 4px;
+  color: #27332b;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.academy-code-panel__header p,
+.prime-connection-panel__header p {
+  margin: 0;
+  color: #78847b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.academy-code-panel__value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 16px;
+  border: 1px solid #e1e9e2;
+  border-radius: 12px;
+  background: #f8fbf8;
+}
+
+.academy-code-panel__value > div {
+  min-width: 0;
+}
+
+.academy-code-panel__value > div > span {
+  display: block;
+  margin-bottom: 5px;
+  color: #718077;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.academy-code-panel__value code {
+  display: block;
+  color: #263b2d;
+  font: 600 14px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: .035em;
+  overflow-wrap: anywhere;
+}
+
+.academy-code-panel__value .button,
+.prime-connection-panel__header .button {
+  flex: 0 0 auto;
+}
+
+.prime-connection-panel {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid #e8ede8;
+}
+
+.prime-connection-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.prime-connection-panel__header h3 {
+  margin: 0 0 4px;
+  color: #344239;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.prime-connection-panel__note {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #e5ece6;
+  border-radius: 9px;
+  color: #69786d;
+  background: #f8faf8;
+  font-size: 11px;
+}
+
+.prime-connection-panel__details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 16px;
+  margin: 14px 0;
+  color: #6e7c72;
+  font-size: 11px;
+}
+
+.prime-connection-panel .field-label {
+  margin: 14px 0 10px;
+}
+
+@media (max-width: 640px) {
+  .academy-code-panel.records-panel {
+    padding: 17px;
+  }
+
+  .academy-code-panel__value,
+  .prime-connection-panel__header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .academy-code-panel__value .button,
+  .prime-connection-panel__header .button {
+    width: 100%;
+  }
+}

@@ -68,7 +68,13 @@ export function StudentReadOnlyPage({
   return <div className="data-page student-readonly-page">
     <div className="page-intro"><div><h1>{t(headings[page]?.[0] || page)}</h1></div></div>
     {page === "Examinations" && <div className="student-exam-grid">
-      {visibleRecords.map((exam) => <article className="student-exam-card" key={exam.id}>
+      {visibleRecords.map((exam) => {
+        const now = Date.now();
+        const scheduledAt = Date.parse(exam.scheduledAt);
+        const closesAt = exam.closesAt ? Date.parse(exam.closesAt) : Number.POSITIVE_INFINITY;
+        const canStart = exam.attempt?.status === "InProgress"
+          || (Number.isFinite(scheduledAt) && now >= scheduledAt && now < closesAt);
+        return <article className="student-exam-card" key={exam.id}>
         <div className="student-exam-card-top"><StatusPill locale={locale}>{exam.status}</StatusPill><span>{exam.subject}</span></div>
         <h2>{t(exam.title || exam.name)}</h2>
         <div className="student-exam-meta">
@@ -81,11 +87,17 @@ export function StudentReadOnlyPage({
         </p>}
         {exam.attachment && exam.attempt?.id && <a className="question-download-link"
           href={getFileContentUrl(exam.attachment.id)}>{t("Download attachment")}</a>}
-        {(!exam.attempt || exam.attempt.status === "InProgress") && <button
+        {canStart && (!exam.attempt || exam.attempt.status === "InProgress") && <button
           className="button button-dark" type="button" onClick={() => setActiveExam(exam)}>
           {t(exam.attempt ? "Resume examination" : "Start examination")}
         </button>}
-      </article>)}
+        {!canStart && !exam.attempt && <p className="student-exam-meta">
+          {t("Available from")} {new Intl.DateTimeFormat("en-IN", {
+            timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short",
+          }).format(new Date(exam.scheduledAt))}
+        </p>}
+      </article>;
+      })}
       {visibleRecords.length === 0 && <div className="notice-empty-state"><FileText size={22} /><b>{emptyMessage}</b></div>}
       {activeExam && <StudentExamRunner exam={activeExam} onClose={() => {
         setActiveExam(null);

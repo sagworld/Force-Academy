@@ -19,6 +19,7 @@ export const users = sqliteTable(
   {
     id: text("id").primaryKey(),
     role: text("role", { enum: ["admin", "teacher", "student"] }).notNull(),
+    portalType: text("portal_type", { enum: ["academy", "prime"] }).notNull().default("academy"),
     loginId: text("login_id").notNull(),
     name: text("name").notNull(),
     passwordHash: text("password_hash").notNull(),
@@ -33,6 +34,7 @@ export const users = sqliteTable(
   },
   (table) => [
     check("users_role_check", sql`${table.role} IN ('admin', 'teacher', 'student')`),
+    check("users_portal_type_check", sql`${table.portalType} IN ('academy', 'prime')`),
     check("users_must_change_password_check", sql`${table.mustChangePassword} IN (0, 1)`),
     check("users_status_check", sql`${table.status} IN ('active', 'disabled')`),
     check("users_failed_attempts_check", sql`${table.failedAttempts} >= 0`),
@@ -110,6 +112,8 @@ export const academyProfile = sqliteTable("academy_profile", {
   address: text("address").notNull(),
   phone: text("phone").notNull(),
   email: text("email").notNull(),
+  instagramId: text("instagram_id").notNull().default(""),
+  academyCode: text("academy_code").notNull().unique(),
   logoFileId: text("logo_file_id"),
   feeQrFileId: text("fee_qr_file_id"),
   settings: text("settings").notNull().default('{"resultThresholds":{"excellent":85,"good":60}}'),
@@ -162,6 +166,8 @@ export const batches = sqliteTable("batches", {
   courseId: text("course_id").notNull().references(() => courses.id, { onDelete: "restrict" }),
   trainerId: text("trainer_id").references(() => trainers.id, { onDelete: "set null" }),
   scheduleText: text("schedule_text").notNull(),
+  startTime: text("start_time"),
+  endTime: text("end_time"),
   status: text("status", { enum: ["In progress", "Completed"] }).notNull().default("In progress"),
   feePaise: integer("fee_paise"),
   archivedAt: text("archived_at"),
@@ -205,6 +211,22 @@ export const students = sqliteTable("students", {
   index("students_archived_at_idx").on(table.archivedAt),
 ]);
 
+export const studentSelections = sqliteTable(
+  "student_selections",
+  {
+    id: text("id").primaryKey(),
+    studentId: text("student_id").notNull().references(() => students.id, { onDelete: "cascade" }),
+    post: text("post").notNull(),
+    createdBy: text("created_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("student_selections_student_post_unique").on(table.studentId, sql`lower(${table.post})`),
+    index("student_selections_created_at_idx").on(desc(table.createdAt), asc(table.id)),
+  ],
+);
+
 export const admissions = sqliteTable("admissions", {
   id: text("id").primaryKey(),
   code: text("code").notNull(),
@@ -215,6 +237,24 @@ export const admissions = sqliteTable("admissions", {
   courseId: text("course_id").references(() => courses.id, { onDelete: "set null" }),
   batchId: text("batch_id").references(() => batches.id, { onDelete: "set null" }),
   courseFeePaise: integer("course_fee_paise"),
+  fatherName: text("father_name"),
+  motherName: text("mother_name"),
+  dateOfBirth: text("date_of_birth"),
+  birthPlace: text("birth_place"),
+  birthMark: text("birth_mark"),
+  gender: text("gender"),
+  maritalStatus: text("marital_status"),
+  spouseName: text("spouse_name"),
+  address: text("address"),
+  aadhaarNumber: text("aadhaar_number"),
+  casteCategory: text("caste_category"),
+  caste: text("caste"),
+  education: text("education"),
+  educationStream: text("education_stream"),
+  heightCm: real("height_cm"),
+  weightKg: real("weight_kg"),
+  photoFileId: text("photo_file_id"),
+  termsAcceptedAt: text("terms_accepted_at"),
   status: text("status", {
     enum: ["New", "Reviewing", "Approved", "Not Approved"],
   }).notNull().default("New"),
@@ -234,6 +274,7 @@ export const admissions = sqliteTable("admissions", {
     sql`${table.courseFeePaise} IS NULL OR ${table.courseFeePaise} >= 0`,
   ),
   uniqueIndex("admissions_code_unique").on(table.code),
+  uniqueIndex("admissions_photo_file_id_unique").on(table.photoFileId),
   index("admissions_status_idx").on(table.status),
   index("admissions_student_id_idx").on(table.studentId),
   index("admissions_course_id_idx").on(table.courseId),
@@ -250,6 +291,84 @@ export const feePlans = sqliteTable("fee_plans", {
   updatedAt: text("updated_at").notNull(),
 }, (table) => [
   check("fee_plans_total_paise_check", sql`${table.totalPaise} >= 0`),
+]);
+
+export const feeDefaults = sqliteTable("fee_defaults", {
+  id: text("id").primaryKey(),
+  scopeType: text("scope_type", { enum: ["course", "batch"] }).notNull(),
+  scopeId: text("scope_id").notNull(),
+  category: text("category", { enum: ["course", "mess", "hostel"] }).notNull(),
+  amountPaise: integer("amount_paise").notNull(),
+  updatedBy: text("updated_by").notNull()
+    .references(() => users.id, { onDelete: "restrict" }),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("fee_defaults_scope_type_check", sql`${table.scopeType} IN ('course', 'batch')`),
+  check("fee_defaults_category_check", sql`${table.category} IN ('course', 'mess', 'hostel')`),
+  check("fee_defaults_amount_check", sql`${table.amountPaise} >= 0`),
+  uniqueIndex("fee_defaults_scope_category_unique").on(table.scopeType, table.scopeId, table.category),
+]);
+
+export const feeCharges = sqliteTable("fee_charges", {
+  id: text("id").primaryKey(),
+  studentId: text("student_id").notNull()
+    .references(() => students.id, { onDelete: "cascade" }),
+  category: text("category", {
+    enum: ["course", "mess", "hostel", "books", "kit", "other", "legacy"],
+  }).notNull(),
+  description: text("description").notNull(),
+  amountPaise: integer("amount_paise").notNull(),
+  periodKey: text("period_key"),
+  status: text("status", { enum: ["Active", "Void"] }).notNull().default("Active"),
+  voidedBy: text("voided_by").references(() => users.id, { onDelete: "restrict" }),
+  voidedAt: text("voided_at"),
+  createdBy: text("created_by").notNull()
+    .references(() => users.id, { onDelete: "restrict" }),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("fee_charges_category_check", sql`${table.category} IN ('course', 'mess', 'hostel', 'books', 'kit', 'other', 'legacy')`),
+  check("fee_charges_amount_paise_check", sql`${table.amountPaise} >= 0`),
+  check("fee_charges_status_check", sql`${table.status} IN ('Active', 'Void')`),
+  uniqueIndex("fee_charges_period_unique").on(table.studentId, table.category, table.periodKey)
+    .where(sql`${table.status} = 'Active' AND ${table.periodKey} IS NOT NULL`),
+  index("fee_charges_student_status_idx").on(table.studentId, table.status),
+  index("fee_charges_period_idx").on(table.periodKey),
+]);
+
+export const feeServiceRates = sqliteTable("fee_service_rates", {
+  service: text("service", { enum: ["mess", "hostel"] }).primaryKey(),
+  monthlyAmountPaise: integer("monthly_amount_paise").notNull().default(0),
+  updatedBy: text("updated_by").references(() => users.id, { onDelete: "restrict" }),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("fee_service_rates_amount_check", sql`${table.monthlyAmountPaise} >= 0`),
+]);
+
+export const feePlanDefaults = sqliteTable("fee_plan_defaults", {
+  id: integer("id").primaryKey(),
+  otherFeePaise: integer("other_fee_paise").notNull().default(0),
+  updatedBy: text("updated_by").references(() => users.id, { onDelete: "restrict" }),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("fee_plan_defaults_id_check", sql`${table.id} = 1`),
+  check("fee_plan_defaults_other_fee_check", sql`${table.otherFeePaise} >= 0`),
+]);
+
+export const studentFeeServices = sqliteTable("student_fee_services", {
+  studentId: text("student_id").notNull()
+    .references(() => students.id, { onDelete: "cascade" }),
+  service: text("service", { enum: ["mess", "hostel"] }).notNull(),
+  enabled: integer("enabled").notNull().default(0),
+  monthlyAmountPaise: integer("monthly_amount_paise").notNull().default(0),
+  updatedBy: text("updated_by").notNull()
+    .references(() => users.id, { onDelete: "restrict" }),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("student_fee_services_enabled_check", sql`${table.enabled} IN (0, 1)`),
+  check("student_fee_services_amount_check", sql`${table.monthlyAmountPaise} >= 0`),
+  index("student_fee_services_enabled_idx").on(table.service, table.enabled),
 ]);
 
 export const payments = sqliteTable(
@@ -388,6 +507,52 @@ export const examQuestions = sqliteTable("exam_questions", {
   index("exam_questions_exam_id_idx").on(table.examId),
 ]);
 
+export const examApprovalRequests = sqliteTable("exam_approval_requests", {
+  examId: text("exam_id").primaryKey().references(() => exams.id, { onDelete: "cascade" }),
+  externalId: text("external_id").notNull(),
+  payloadHash: text("payload_hash").notNull(),
+  status: text("status", { enum: ["Pending", "Approved", "Rejected"] }).notNull().default("Pending"),
+  decidedBy: text("decided_by").references(() => users.id, { onDelete: "set null" }),
+  decisionNote: text("decision_note"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  uniqueIndex("exam_approval_requests_external_id_unique").on(table.externalId),
+  index("exam_approval_requests_status_created_idx").on(table.status, table.createdAt),
+]);
+
+export const primeAcademies = sqliteTable("prime_academies", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  baseUrl: text("base_url").notNull(),
+  tokenCiphertext: text("token_ciphertext").notNull(),
+  active: integer("active").notNull().default(1),
+  createdBy: text("created_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  check("prime_academies_active_check", sql`${table.active} IN (0, 1)`),
+  index("prime_academies_active_idx").on(table.active),
+]);
+
+export const primeExams = sqliteTable("prime_exams", {
+  id: text("id").primaryKey(),
+  academyId: text("academy_id").notNull().references(() => primeAcademies.id, { onDelete: "restrict" }),
+  externalId: text("external_id").notNull(),
+  title: text("title").notNull(),
+  payload: text("payload").notNull(),
+  status: text("status", { enum: ["SendFailed", "PendingApproval", "Approved", "Rejected"] }).notNull(),
+  remoteExamId: text("remote_exam_id"),
+  lastError: text("last_error"),
+  createdBy: text("created_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  uniqueIndex("prime_exams_external_id_unique").on(table.externalId),
+  index("prime_exams_academy_created_idx").on(table.academyId, table.createdAt),
+  index("prime_exams_status_idx").on(table.status),
+]);
+
 export const examAttempts = sqliteTable("exam_attempts", {
   id: text("id").primaryKey(),
   examId: text("exam_id").notNull().references(() => exams.id, { onDelete: "restrict" }),
@@ -445,8 +610,9 @@ export const attendance = sqliteTable("attendance", {
   id: text("id").primaryKey(),
   studentId: text("student_id").notNull()
     .references(() => students.id, { onDelete: "restrict" }),
-  batchId: text("batch_id").notNull()
+  batchId: text("batch_id")
     .references(() => batches.id, { onDelete: "restrict" }),
+  sessionType: text("session_type", { enum: ["academy", "ground"] }).notNull().default("academy"),
   date: text("date").notNull(),
   status: text("status", { enum: ["Present", "Absent", "Late", "Leave"] }).notNull(),
   markedBy: text("marked_by").notNull()
@@ -455,11 +621,13 @@ export const attendance = sqliteTable("attendance", {
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 }, (table) => [
+  check("attendance_session_type_check", sql`${table.sessionType} IN ('academy', 'ground')`),
   check("attendance_status_check", sql`${table.status} IN ('Present', 'Absent', 'Late', 'Leave')`),
-  uniqueIndex("attendance_student_date_unique").on(table.studentId, table.date),
+  uniqueIndex("attendance_student_date_session_unique").on(table.studentId, table.date, table.sessionType),
   index("attendance_batch_date_idx").on(table.batchId, table.date),
   index("attendance_student_date_idx").on(table.studentId, table.date),
   index("attendance_date_id_idx").on(table.date, table.id),
+  index("attendance_session_date_idx").on(table.sessionType, table.date),
 ]);
 
 export const notices = sqliteTable("notices", {

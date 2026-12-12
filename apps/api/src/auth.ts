@@ -19,6 +19,7 @@ interface SessionUserRow {
   expires_at: string;
   id: string;
   role: AuthenticatedUser["role"];
+  portal_type: "academy" | "prime";
   login_id: string;
   name: string;
   must_change_password: number;
@@ -127,6 +128,7 @@ export const sessionMiddleware: MiddlewareHandler<AppEnvironment> = async (conte
       s.expires_at,
       u.id,
       u.role,
+      u.portal_type,
       u.login_id,
       u.name,
       u.must_change_password,
@@ -163,7 +165,7 @@ export const sessionMiddleware: MiddlewareHandler<AppEnvironment> = async (conte
 
   const user: AuthenticatedUser = {
     id: row.id,
-    role: row.role,
+    role: row.portal_type === "prime" ? "prime" : row.role,
     loginId: row.login_id,
     name: row.name,
     mustChangePassword: row.must_change_password === 1,
@@ -211,7 +213,7 @@ export const requireAuth: MiddlewareHandler<AppEnvironment> = async (context, ne
   }
   return next();
 };
-routeGuardRoles.set(requireAuth, ["admin", "teacher", "student"]);
+routeGuardRoles.set(requireAuth, ["admin", "teacher", "student", "prime"]);
 
 export function getRouteGuardRoles(
   handler: Function,

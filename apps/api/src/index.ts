@@ -15,6 +15,9 @@ import { registerMasterDataRoutes } from "./master-data/routes.js";
 import { registerResultRoutes } from "./results/routes.js";
 import { registerGroundRoutes } from "./ground/routes.js";
 import { registerDashboardRoutes } from "./dashboard/routes.js";
+import { registerSelectionRoutes } from "./selections/routes.js";
+import { registerAcademyConnectorRoutes } from "./connectors/routes.js";
+import { registerPrimeRoutes } from "./prime/routes.js";
 import { writeRequestLog } from "./logging.js";
 
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -150,7 +153,8 @@ export function createApp(includeTestRoutes = false) {
     const isSafeMethod = ["GET", "HEAD", "OPTIONS"].includes(context.req.method);
     const origin = context.req.header("Origin");
 
-    if (isApiPath && !isSafeMethod && origin !== context.env.APP_ORIGIN) {
+    const connectorRequest = pathname.startsWith("/api/v1/connector/") && !origin;
+    if (isApiPath && !isSafeMethod && origin !== context.env.APP_ORIGIN && !connectorRequest) {
       return errorResponse(context, "FORBIDDEN", "Origin is not allowed");
     }
 
@@ -161,6 +165,42 @@ export function createApp(includeTestRoutes = false) {
 
   app.onError(handleApiError);
   app.use("/api/v1/*", sessionMiddleware);
+  app.use("/api/v1/*", async (context, next) => {
+    const pathname = new URL(context.req.url).pathname;
+    const mode = context.env.APP_MODE ?? "academy";
+    const user = context.get("user");
+    const publicSharedPath = [
+      "/api/v1/health",
+      "/api/v1/public/branding",
+      "/api/v1/auth/login",
+      "/api/v1/auth/logout",
+    ].includes(pathname);
+
+    if (publicSharedPath) return next();
+    if (pathname === "/api/v1/auth/me" || pathname === "/api/v1/auth/change-password") {
+      if (!user) return next();
+      const portalMatches = mode === "prime"
+        ? user.role === "prime"
+        : user.role !== "prime";
+      return portalMatches
+        ? next()
+        : errorResponse(context, "NOT_FOUND", "API route not found");
+    }
+    if (pathname.startsWith("/api/v1/connector/")) {
+      return mode === "academy"
+        ? next()
+        : errorResponse(context, "NOT_FOUND", "API route not found");
+    }
+    if (pathname.startsWith("/api/v1/prime/")) {
+      return mode === "prime" && user?.role === "prime"
+        ? next()
+        : errorResponse(context, "NOT_FOUND", "API route not found");
+    }
+    if (mode === "prime" || user?.role === "prime") {
+      return errorResponse(context, "NOT_FOUND", "API route not found");
+    }
+    return next();
+  });
 
   app.get("/api/v1/health", async (context) => {
     const result = await context.env.DB.prepare("SELECT 1 AS value").first<{ value: number }>();
@@ -197,6 +237,9 @@ export function createApp(includeTestRoutes = false) {
   registerResultRoutes(app);
   registerGroundRoutes(app);
   registerDashboardRoutes(app);
+  registerSelectionRoutes(app);
+  registerAcademyConnectorRoutes(app);
+  registerPrimeRoutes(app);
 
   app.notFound((context) => {
     const pathname = new URL(context.req.url).pathname;

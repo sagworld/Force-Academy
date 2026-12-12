@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Check, Filter, Plus, Search, Settings2, X } from "lucide-react";
+import { Check, Settings2, X } from "lucide-react";
 import { translate } from "../../../shared/i18n/index.js";
 import { formatFeeAmount, displayPaymentDate } from "../../../shared/utils/index.js";
-import { Avatar, StatusPill } from "../../../shared/components/ui/index.js";
+import { StatusPill } from "../../../shared/components/ui/index.js";
+import { FeeDefaultsPanel } from "./FeeDefaultsPanel.jsx";
 
 const methods = ["Cash", "UPI", "Card", "Bank", "Cheque", "Other"];
-const feeStatuses = ["All students", "Paid up", "Fee due", "No plan"];
 
 function isValidAmount(value) {
   return /^\d+(?:\.\d{1,2})?$/.test(String(value ?? "").trim())
@@ -148,75 +148,15 @@ function VoidModal({ payment, locale, onClose, onSave }) {
 }
 
 export function AdminFeeManagement({
-  overview, payments, batches, search, onSearch, batchId, onBatchChange,
-  feeStatus, onFeeStatusChange, page, total, onPageChange, onSaveFee,
-  onSavePayment, onMarkPaid, onVoidPayment, onReceipt, onViewStudent,
-  students, feeQrUrl, onUploadFeeQr, onClearFeeQr, locale,
+  payments, onSavePayment, onMarkPaid, onVoidPayment, onReceipt,
+  students, courses, onSaveCourseFee, onRefresh, locale,
 }) {
   const t = (value) => translate(locale, value);
-  const [feeValues, setFeeValues] = useState({});
-  const [feeErrors, setFeeErrors] = useState({});
   const [paymentModal, setPaymentModal] = useState(null);
   const [voidTarget, setVoidTarget] = useState(null);
-  const [qrUploading, setQrUploading] = useState(false);
-  const [qrError, setQrError] = useState("");
-  const pageSize = 10;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-
-  async function saveFee(student) {
-    const rawValue = feeValues[student.studentId] ?? (student.total == null ? "" : String(student.total));
-    if (rawValue !== "" && !/^\d+(?:\.\d{1,2})?$/.test(String(rawValue))) {
-      setFeeErrors((current) => ({ ...current, [student.studentId]: t("Enter a valid amount with no more than two decimal places.") }));
-      return;
-    }
-
-    async function uploadQr(event) {
-      const file = event.currentTarget.files?.[0];
-      event.currentTarget.value = "";
-      if (!file) return;
-      setQrUploading(true);
-      setQrError("");
-      try {
-        await onUploadFeeQr(file);
-      } catch (error) {
-        setQrError(error?.message || t("Could not upload the payment QR."));
-      } finally {
-        setQrUploading(false);
-      }
-    }
-    try {
-      await onSaveFee(student.studentId, rawValue);
-      setFeeErrors((current) => ({ ...current, [student.studentId]: "" }));
-    } catch (error) {
-      setFeeErrors((current) => ({ ...current, [student.studentId]: error?.message || t("Could not save this fee plan.") }));
-    }
-  }
 
   return <div className="fee-admin-tools">
-    <section className="panel fee-plans-panel">
-      <div className="panel-heading"><div><h2>{t("Fee overview")}</h2><p>{t("Search students, review authoritative balances, and set each fee plan.")}</p></div><button className="button button-dark" type="button" onClick={() => setPaymentModal({ record: null, key: crypto.randomUUID() })}><Plus size={15} />{t("Record payment")}</button></div>
-      <div className="records-toolbar">
-        <div className="records-count"><b>{total} {t(total === 1 ? "student" : "students")}</b></div>
-        <div className="toolbar-actions">
-          <label className="table-search"><Search size={15} /><input value={search} onChange={(event) => onSearch(event.target.value)} placeholder={t("Search students...")} /></label>
-          <label className="filter-control"><Filter size={15} /><select value={batchId} onChange={(event) => onBatchChange(event.target.value)}><option value="">{t("All batches")}</option>{batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name}</option>)}</select></label>
-          <label className="filter-control"><Filter size={15} /><select value={feeStatus} onChange={(event) => onFeeStatusChange(event.target.value)}>{feeStatuses.map((status) => <option key={status} value={status}>{t(status)}</option>)}</select></label>
-        </div>
-      </div>
-      <div className="table-scroll"><table className="data-table fee-plan-table"><thead><tr><th>{t("Student")}</th><th>{t("Batch")}</th><th>{t("Total fee")}</th><th>{t("Paid so far")}</th><th>{t("Balance due")}</th><th>{t("Fee status")}</th><th>{t("Actions")}</th></tr></thead><tbody>
-        {overview.map((student) => <tr key={student.studentId}>
-          <td><div className="person-cell"><Avatar name={student.name} /><div><button type="button" className="course-link" onClick={() => onViewStudent(student.studentId)}>{student.name}</button><small>{student.prn}</small></div></div></td>
-          <td>{student.batchName || "—"}</td>
-          <td><label className="fee-amount-input"><span>₹</span><input type="number" min="0" step="0.01" aria-label={`${t("Total fee")} — ${student.name}`} value={feeValues[student.studentId] ?? (student.total == null ? "" : String(student.total))} onChange={(event) => setFeeValues((current) => ({ ...current, [student.studentId]: event.target.value }))} /></label>{feeErrors[student.studentId] && <span className="fee-input-error">{feeErrors[student.studentId]}</span>}</td>
-          <td>{formatFeeAmount(student.paid)}</td><td>{student.balance == null ? "—" : formatFeeAmount(student.balance)}</td>
-          <td><StatusPill locale={locale}>{student.feeStatus}</StatusPill></td>
-          <td><button className="button button-outline fee-save-button" type="button" onClick={() => saveFee(student)}>{t("Save fee")}</button></td>
-        </tr>)}
-        {overview.length === 0 && <tr><td className="empty-row" colSpan="7">{t("No students found.")}</td></tr>}
-      </tbody></table></div>
-      <div className="table-pagination"><span>{t("Page")} {page} {t("of")} {totalPages}</span><div><button type="button" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>{t("Previous")}</button><button type="button" disabled={page >= totalPages} onClick={() => onPageChange(page + 1)}>{t("Next")}</button></div></div>
-    </section>
-
+    <FeeDefaultsPanel courses={courses} onSaveCourseFee={onSaveCourseFee} locale={locale} />
     <section className="panel fee-plans-panel">
       <div className="panel-heading"><div><h2>{t("Payment history")}</h2><p>{t("Paid, due, and voided payment records.")}</p></div></div>
       <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("Student")}</th><th>{t("Amount")}</th><th>{t("Payment date")}</th><th>{t("Method")}</th><th>{t("Status")}</th><th>{t("Receipt")}</th><th>{t("Actions")}</th></tr></thead><tbody>
@@ -244,29 +184,6 @@ export function AdminFeeManagement({
         </tr>)}
         {payments.length === 0 && <tr><td className="empty-row" colSpan="7">{t("No payment records yet.")}</td></tr>}
       </tbody></table></div>
-    </section>
-    <section className="panel fee-plans-panel fee-qr-panel">
-      <div className="panel-heading"><div><h2>{t("Payment QR")}</h2><p>{t("Upload the QR image students can use for fee payments.")}</p></div></div>
-      <label className="field-label">{t("Payment QR image")}
-        <input type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" disabled={qrUploading} onChange={uploadQr} />
-        <span>{t("PNG, JPEG, or WEBP; maximum 1 MB.")}</span>
-      </label>
-      {qrUploading && <p role="status">{t("Uploading QR...")}</p>}
-      {qrError && <p className="form-error" role="alert">{qrError}</p>}
-      {feeQrUrl && <div className="person-cell">
-        <img src={feeQrUrl} alt={t("Academy fee payment QR code")} style={{ width: 180, height: 180, objectFit: "contain" }} />
-        <button type="button" className="button button-outline" disabled={qrUploading} onClick={async () => {
-          setQrUploading(true);
-          setQrError("");
-          try {
-            await onClearFeeQr();
-          } catch (error) {
-            setQrError(error?.message || t("Could not remove the payment QR."));
-          } finally {
-            setQrUploading(false);
-          }
-        }}>{t("Remove QR")}</button>
-      </div>}
     </section>
     {paymentModal && <PaymentModal
       record={paymentModal.record}

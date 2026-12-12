@@ -57,6 +57,25 @@ const markPaidSchema = z.object({
 }).strict();
 const voidSchema = z.object({ reason: z.string().trim().min(3).max(200) }).strict();
 const planSchema = z.object({ totalPaise: z.number().int().min(0) }).strict();
+const feeSettingsSchema = z.object({
+  messMonthlyPaise: z.number().int().min(0),
+  hostelMonthlyPaise: z.number().int().min(0),
+  otherFeePaise: z.number().int().min(0),
+}).strict();
+const itemizedPlanSchema = z.object({
+  courseFeePaise: z.number().int().min(0).nullable(),
+  booksFeePaise: z.number().int().min(0),
+  booksDescription: z.string().trim().max(120),
+  kitFeePaise: z.number().int().min(0),
+  kitDescription: z.string().trim().max(120),
+  otherFeePaise: z.number().int().min(0),
+  otherDescription: z.string().trim().max(120),
+  messEnabled: z.boolean(),
+  messMonthlyPaise: z.number().int().min(0),
+  hostelEnabled: z.boolean(),
+  hostelMonthlyPaise: z.number().int().min(0),
+}).strict();
+const billingMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
 interface PaymentRow extends Record<string, unknown> {
   id: string;
@@ -514,12 +533,60 @@ async function getPlan(context: Context<AppEnvironment>): Promise<Response> {
   const user = authenticatedUser(context);
   if (scopeStudent(user, studentId) === null) throw new ApiError("NOT_FOUND", "Student not found");
   const row = await context.env.DB.prepare(
-    `SELECT s.id AS studentId, fp.total_paise AS totalPaise
+    `SELECT s.id AS studentId, s.course_id AS courseId,
+       c.default_fee_paise AS courseDefaultFeePaise, fp.total_paise AS totalPaise
      FROM students AS s LEFT JOIN fee_plans AS fp ON fp.student_id = s.id
+     LEFT JOIN courses AS c ON c.id = s.course_id
      WHERE s.id = ? AND s.archived_at IS NULL LIMIT 1`,
-  ).bind(studentId).first<{ studentId: string; totalPaise: number | null }>();
+  ).bind(studentId).first<{
+    studentId: string; courseId: string | null; courseDefaultFeePaise: number | null;
+    totalPaise: number | null;
+  }>();
   if (!row) throw new ApiError("NOT_FOUND", "Student not found");
-  return context.json({ data: row });
+  const [charges, services, rates, defaults] = await Promise.all([
+    context.env.DB.prepare(
+      `SELECT id,
+        CASE category WHEN 'course' THEN 'Course' WHEN 'mess' THEN 'Mess'
+          WHEN 'hostel' THEN 'Hostel' WHEN 'books' THEN 'Books' WHEN 'kit' THEN 'Kit'
+          WHEN 'legacy' THEN 'Previous fees' ELSE 'Other' END AS category,
+        description, amount_paise AS amountPaise, period_key AS billingMonth,
+        created_at AS createdAt
+       FROM fee_charges WHERE student_id = ? AND status = 'Active' ORDER BY
+        CASE category WHEN 'course' THEN 0 WHEN 'mess' THEN 1 WHEN 'hostel' THEN 2
+          WHEN 'books' THEN 3 WHEN 'kit' THEN 4 ELSE 5 END, period_key DESC, created_at DESC`,
+    ).bind(studentId).all<Record<string, unknown>>(),
+    context.env.DB.prepare(
+      `SELECT service, enabled, monthly_amount_paise AS monthlyAmountPaise
+       FROM student_fee_services WHERE student_id = ?`,
+    ).bind(studentId).all<{ service: "mess" | "hostel"; enabled: number; monthlyAmountPaise: number }>(),
+    context.env.DB.prepare(
+      "SELECT service, monthly_amount_paise AS monthlyAmountPaise FROM fee_service_rates",
+    ).all<{ service: "mess" | "hostel"; monthlyAmountPaise: number }>(),
+    context.env.DB.prepare(
+      "SELECT other_fee_paise AS otherDefaultFeePaise FROM fee_plan_defaults WHERE id = 1",
+    ).first<{ otherDefaultFeePaise: number }>(),
+  ]);
+  if (!charges.results || !services.results || !rates.results || !defaults) {
+    throw new Error("Itemized fee plan query returned incomplete results");
+  }
+  const serviceMap = new Map(services.results.map((service) => [service.service, service]));
+  const rateMap = new Map(rates.results.map((rate) => [rate.service, rate.monthlyAmountPaise]));
+  const courseFeePaise = charges.results.find(
+    (charge) => charge.category === "Course" && charge.billingMonth === null,
+  )?.amountPaise;
+  return context.json({
+    data: {
+      ...row,
+      courseFeePaise: courseFeePaise == null ? null : Number(courseFeePaise),
+      otherDefaultFeePaise: defaults.otherDefaultFeePaise,
+      charges: charges.results,
+      services: (["mess", "hostel"] as const).map((service) => ({
+        service: service === "mess" ? "Mess" : "Hostel",
+        enabled: Boolean(serviceMap.get(service)?.enabled ?? 0),
+        monthlyAmountPaise: serviceMap.get(service)?.monthlyAmountPaise ?? rateMap.get(service) ?? 0,
+      })),
+    },
+  });
 }
 
 async function setPlan(context: Context<AppEnvironment>): Promise<Response> {
@@ -530,10 +597,26 @@ async function setPlan(context: Context<AppEnvironment>): Promise<Response> {
   const at = new Date().toISOString();
   const results = await context.env.DB.batch([
     context.env.DB.prepare(
-    `INSERT INTO fee_plans (student_id, total_paise, updated_by, created_at, updated_at)
-     SELECT id, ?, ?, ?, ? FROM students WHERE id = ? AND archived_at IS NULL
-     ON CONFLICT(student_id) DO UPDATE SET total_paise = excluded.total_paise,
-       updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+      `UPDATE fee_charges SET status = 'Void', voided_by = ?, voided_at = ?, updated_at = ?
+       WHERE student_id = ? AND category IN ('course', 'legacy')
+         AND period_key IS NULL AND status = 'Active'`,
+    ).bind(user.id, at, at, studentId),
+    ...(totalPaise > 0 ? [context.env.DB.prepare(
+      `INSERT INTO fee_charges
+       (id, student_id, category, description, amount_paise, period_key, created_by, created_at, updated_at)
+       SELECT ?, id, 'course', 'Course fee', ?, NULL, ?, ?, ?
+       FROM students WHERE id = ? AND archived_at IS NULL`,
+    ).bind(prefixedUlid("fee"), totalPaise, user.id, at, at, studentId)] : []),
+    context.env.DB.prepare(
+      `INSERT INTO fee_plans (student_id, total_paise, updated_by, created_at, updated_at)
+       SELECT s.id, ? + COALESCE((
+         SELECT SUM(amount_paise) FROM fee_charges
+         WHERE student_id = s.id AND status = 'Active'
+           AND category NOT IN ('course', 'legacy')
+       ), 0), ?, ?, ?
+       FROM students AS s WHERE s.id = ? AND s.archived_at IS NULL
+       ON CONFLICT(student_id) DO UPDATE SET total_paise = excluded.total_paise,
+         updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
     ).bind(totalPaise, user.id, at, at, studentId),
     context.env.DB.prepare(
     `INSERT INTO audit_log
@@ -545,8 +628,194 @@ async function setPlan(context: Context<AppEnvironment>): Promise<Response> {
       at, at, at, studentId, user.id, at,
     ),
   ]);
-  if (results[0]?.meta.changes !== 1) throw new ApiError("NOT_FOUND", "Student not found");
+  if (!results.some((result) => result.meta.changes === 1)) throw new ApiError("NOT_FOUND", "Student not found");
   return context.json({ data: { studentId, totalPaise } });
+}
+
+async function feeSettings(context: Context<AppEnvironment>): Promise<Response> {
+  const user = authenticatedUser(context);
+  if (user.role !== "admin") throw new ApiError("NOT_FOUND", "Fee settings not found");
+  if (context.req.method === "GET") {
+    const [result, defaults] = await Promise.all([
+      context.env.DB.prepare(
+        "SELECT service, monthly_amount_paise AS monthlyAmountPaise FROM fee_service_rates",
+      ).all<{ service: "mess" | "hostel"; monthlyAmountPaise: number }>(),
+      context.env.DB.prepare(
+        "SELECT other_fee_paise AS otherFeePaise FROM fee_plan_defaults WHERE id = 1",
+      ).first<{ otherFeePaise: number }>(),
+    ]);
+    if (!result.results || !defaults) throw new Error("Fee defaults query returned incomplete results");
+    const rates = new Map(result.results.map((row) => [row.service, row.monthlyAmountPaise]));
+    return context.json({
+      data: {
+        messMonthlyPaise: rates.get("mess") ?? 0,
+        hostelMonthlyPaise: rates.get("hostel") ?? 0,
+        otherFeePaise: defaults.otherFeePaise,
+      },
+    });
+  }
+  const values = await parseBody(context, feeSettingsSchema);
+  const at = new Date().toISOString();
+  await context.env.DB.batch([
+    context.env.DB.prepare(
+      `INSERT INTO fee_service_rates (service, monthly_amount_paise, updated_by, updated_at)
+       VALUES ('mess', ?, ?, ?)
+       ON CONFLICT(service) DO UPDATE SET monthly_amount_paise = excluded.monthly_amount_paise,
+         updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+    ).bind(values.messMonthlyPaise, user.id, at),
+    context.env.DB.prepare(
+      `INSERT INTO fee_service_rates (service, monthly_amount_paise, updated_by, updated_at)
+       VALUES ('hostel', ?, ?, ?)
+       ON CONFLICT(service) DO UPDATE SET monthly_amount_paise = excluded.monthly_amount_paise,
+         updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+    ).bind(values.hostelMonthlyPaise, user.id, at),
+    context.env.DB.prepare(
+      `UPDATE fee_plan_defaults SET other_fee_paise = ?, updated_by = ?, updated_at = ?
+       WHERE id = 1`,
+    ).bind(values.otherFeePaise, user.id, at),
+    auditInsertStatement(context.env.DB, {
+      actorUserId: user.id, action: "fee_rates_updated",
+      entity: "fee_service_rates", entityId: null, details: values, ip: requestIp(context), at,
+    }),
+  ]);
+  return context.json({ data: values });
+}
+
+async function setItemizedPlan(context: Context<AppEnvironment>): Promise<Response> {
+  const user = authenticatedUser(context);
+  if (user.role !== "admin") throw new ApiError("NOT_FOUND", "Itemized fee plan not found");
+  const studentId = idValue.parse(context.req.param("studentId"));
+  const values = await parseBody(context, itemizedPlanSchema);
+  if ((values.messEnabled && values.messMonthlyPaise <= 0)
+    || (values.hostelEnabled && values.hostelMonthlyPaise <= 0)) {
+    throw new ApiError("VALIDATION_ERROR", "Enabled Mess and Hostel services need a monthly amount greater than zero");
+  }
+  const student = await context.env.DB.prepare(
+    "SELECT id FROM students WHERE id = ? AND archived_at IS NULL LIMIT 1",
+  ).bind(studentId).first<{ id: string }>();
+  if (!student) throw new ApiError("NOT_FOUND", "Student not found");
+  const at = new Date().toISOString();
+  const oneTimeCharges = [
+    { category: "course", description: "Course fee", amount: values.courseFeePaise ?? 0 },
+    { category: "books", description: values.booksDescription || "Books", amount: values.booksFeePaise },
+    { category: "kit", description: values.kitDescription || "Kit", amount: values.kitFeePaise },
+    { category: "other", description: values.otherDescription || "Other fee", amount: values.otherFeePaise },
+  ].filter((charge) => charge.amount > 0);
+  const statements = [
+    context.env.DB.prepare(
+      `UPDATE fee_charges SET status = 'Void', voided_by = ?, voided_at = ?, updated_at = ?
+       WHERE student_id = ? AND category IN ('course', 'books', 'kit', 'other', 'legacy')
+         AND period_key IS NULL AND status = 'Active'`,
+    ).bind(user.id, at, at, studentId),
+    ...oneTimeCharges.map((charge) => context.env.DB.prepare(
+      `INSERT INTO fee_charges
+       (id, student_id, category, description, amount_paise, period_key, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+    ).bind(
+      prefixedUlid("fee"), studentId, charge.category, charge.description,
+      charge.amount, user.id, at, at,
+    )),
+    ...([
+      { service: "mess", enabled: values.messEnabled, amount: values.messMonthlyPaise },
+      { service: "hostel", enabled: values.hostelEnabled, amount: values.hostelMonthlyPaise },
+    ] as const).map((service) => context.env.DB.prepare(
+      `INSERT INTO student_fee_services
+       (student_id, service, enabled, monthly_amount_paise, updated_by, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(student_id, service) DO UPDATE SET enabled = excluded.enabled,
+         monthly_amount_paise = excluded.monthly_amount_paise, updated_by = excluded.updated_by,
+         updated_at = excluded.updated_at`,
+    ).bind(studentId, service.service, service.enabled ? 1 : 0, service.amount, user.id, at)),
+    context.env.DB.prepare(
+      `INSERT INTO fee_plans (student_id, total_paise, updated_by, created_at, updated_at)
+       SELECT ?, COALESCE(SUM(amount_paise), 0), ?, ?, ?
+       FROM fee_charges WHERE student_id = ? AND status = 'Active'
+       HAVING COUNT(*) > 0
+       ON CONFLICT(student_id) DO UPDATE SET total_paise = excluded.total_paise,
+         updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+    ).bind(studentId, user.id, at, at, studentId),
+    context.env.DB.prepare(
+      `DELETE FROM fee_plans WHERE student_id = ?
+       AND NOT EXISTS (SELECT 1 FROM fee_charges WHERE student_id = ? AND status = 'Active')`,
+    ).bind(studentId, studentId),
+    auditInsertStatement(context.env.DB, {
+      actorUserId: user.id, action: "itemized_fee_plan_updated",
+      entity: "fee_plan", entityId: studentId, details: values, ip: requestIp(context), at,
+    }),
+  ];
+  await context.env.DB.batch(statements);
+  const result = await getPlan(context);
+  return result;
+}
+
+async function monthlyFeePreviewData(database: D1Database, month: string) {
+  const result = await database.prepare(
+    `SELECT
+       COUNT(DISTINCT CASE WHEN charge.id IS NULL THEN service.student_id END) AS studentsToAdd,
+       COUNT(CASE WHEN charge.id IS NULL THEN 1 END) AS chargesToAdd,
+       COALESCE(SUM(CASE WHEN charge.id IS NULL THEN service.monthly_amount_paise ELSE 0 END), 0) AS amountToAddPaise,
+       COUNT(charge.id) AS alreadyGeneratedCount,
+       COALESCE(SUM(charge.amount_paise), 0) AS alreadyGeneratedPaise
+     FROM student_fee_services AS service
+     INNER JOIN students AS s ON s.id = service.student_id AND s.archived_at IS NULL AND s.status = 'Active'
+     LEFT JOIN fee_charges AS charge
+       ON charge.student_id = service.student_id AND charge.category = service.service
+       AND charge.period_key = ? AND charge.status = 'Active'
+     WHERE service.enabled = 1 AND service.monthly_amount_paise > 0`,
+  ).bind(month).first<Record<string, number>>();
+  if (!result) throw new Error("Monthly fee preview returned no result");
+  return {
+    month,
+    studentsToAdd: Number(result.studentsToAdd),
+    chargesToAdd: Number(result.chargesToAdd),
+    amountToAddPaise: Number(result.amountToAddPaise),
+    alreadyGeneratedCount: Number(result.alreadyGeneratedCount),
+    alreadyGeneratedPaise: Number(result.alreadyGeneratedPaise),
+  };
+}
+
+async function monthlyFeePreview(context: Context<AppEnvironment>): Promise<Response> {
+  if (authenticatedUser(context).role !== "admin") throw new ApiError("NOT_FOUND", "Monthly fee preview not found");
+  const query = z.object({ month: billingMonth }).strict().parse(context.req.query());
+  return context.json({ data: await monthlyFeePreviewData(context.env.DB, query.month) });
+}
+
+async function generateMonthlyFees(context: Context<AppEnvironment>): Promise<Response> {
+  const user = authenticatedUser(context);
+  if (user.role !== "admin") throw new ApiError("NOT_FOUND", "Monthly billing not found");
+  const body = await parseBody(context, z.object({ month: billingMonth }).strict());
+  const at = new Date().toISOString();
+  const statements = (["mess", "hostel"] as const).map((service) => context.env.DB.prepare(
+    `INSERT OR IGNORE INTO fee_charges
+     (id, student_id, category, description, amount_paise, period_key, created_by, created_at, updated_at)
+     SELECT lower(hex(randomblob(16))), service.student_id, service.service, service.service || ' fee',
+       service.monthly_amount_paise, ?, ?, ?, ?
+     FROM student_fee_services AS service
+     INNER JOIN students AS s ON s.id = service.student_id
+     WHERE service.enabled = 1 AND service.service = ?
+       AND service.monthly_amount_paise > 0 AND s.archived_at IS NULL AND s.status = 'Active'
+       AND NOT EXISTS (
+         SELECT 1 FROM fee_charges AS existing
+         WHERE existing.student_id = service.student_id AND existing.category = service.service
+           AND existing.period_key = ? AND existing.status = 'Active'
+       )`,
+  ).bind(body.month, user.id, at, at, service, body.month));
+  statements.push(context.env.DB.prepare(
+    `INSERT INTO fee_plans (student_id, total_paise, updated_by, created_at, updated_at)
+     SELECT student_id, SUM(amount_paise), ?, ?, ? FROM fee_charges
+     WHERE status = 'Active'
+       AND student_id IN (SELECT student_id FROM fee_charges WHERE period_key = ? AND status = 'Active')
+     GROUP BY student_id
+     ON CONFLICT(student_id) DO UPDATE SET total_paise = excluded.total_paise,
+       updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+  ).bind(user.id, at, at, body.month));
+  statements.push(auditInsertStatement(context.env.DB, {
+    actorUserId: user.id, action: "monthly_fees_generated",
+    entity: "fee_charges", entityId: body.month, details: { month: body.month },
+    ip: requestIp(context), at,
+  }));
+  await context.env.DB.batch(statements);
+  return context.json({ data: await monthlyFeePreviewData(context.env.DB, body.month) });
 }
 
 async function feeSummary(context: Context<AppEnvironment>): Promise<Response> {
@@ -663,6 +932,11 @@ export function registerFeeRoutes(app: Hono<AppEnvironment>): void {
   app.put("/api/v1/fees/payments/:id", signedIn, updatePayment);
   app.get("/api/v1/fees/plans/:studentId", signedIn, getPlan);
   app.put("/api/v1/fees/plans/:studentId", signedIn, setPlan);
+  app.put("/api/v1/fees/plans/:studentId/itemized", signedIn, setItemizedPlan);
+  app.get("/api/v1/fees/settings", signedIn, feeSettings);
+  app.put("/api/v1/fees/settings", signedIn, feeSettings);
+  app.get("/api/v1/fees/monthly/preview", signedIn, monthlyFeePreview);
+  app.post("/api/v1/fees/monthly/generate", signedIn, generateMonthlyFees);
   app.get("/api/v1/fees/summary", signedIn, feeSummary);
   app.get("/api/v1/fees/overview", signedIn, (context, next) => {
     if (authenticatedUser(context).role !== "admin") {

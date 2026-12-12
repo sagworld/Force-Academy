@@ -25,6 +25,8 @@ const isoDate = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) =>
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 });
 const time = z.string().trim().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+const trainerBatchIds = z.array(idValue).max(100)
+  .refine((ids) => new Set(ids).size === ids.length, "Batch IDs must be unique");
 
 const courseCreate = z.object({
   name: nonEmptyText(120),
@@ -42,6 +44,7 @@ const trainerCreate = z.object({
   status: optionalStatus(["On duty", "On leave"]),
   color: nonEmptyText(32),
   loginId: nonEmptyText(64).transform((value) => value.toLowerCase()),
+  batchIds: trainerBatchIds.default([]),
 }).strict();
 const trainerUpdate = z.object({
   name: nonEmptyText(120).optional(),
@@ -51,17 +54,32 @@ const trainerUpdate = z.object({
   roleTitle: nonEmptyText(120).optional(),
   status: optionalStatus(["On duty", "On leave"]),
   color: nonEmptyText(32).optional(),
+  batchIds: trainerBatchIds.optional(),
 }).strict().refine((value) => Object.keys(value).length > 0);
 
-const batchCreate = z.object({
+const batchFields = {
   name: nonEmptyText(120),
   courseId: idValue,
   trainerId: idValue.nullable().optional(),
   scheduleText: nonEmptyText(240),
+  startTime: time.nullable().optional(),
+  endTime: time.nullable().optional(),
   status: optionalStatus(["In progress", "Completed"]),
   feePaise: z.number().int().min(0).nullable().optional(),
-}).strict();
-const batchUpdate = batchCreate.partial().refine((value) => Object.keys(value).length > 0);
+};
+const validBatchTimeRange = (value: { startTime?: string | null; endTime?: string | null }) => {
+  const hasStartTime = value.startTime !== undefined;
+  const hasEndTime = value.endTime !== undefined;
+  return hasStartTime === hasEndTime
+    && (!hasStartTime || (value.startTime === null && value.endTime === null)
+      || (typeof value.startTime === "string" && typeof value.endTime === "string"
+        && value.startTime < value.endTime));
+};
+const batchTimeRangeError = "Start and end times must be provided together, with end time later than start time.";
+const batchCreate = z.object(batchFields).strict()
+  .refine(validBatchTimeRange, { message: batchTimeRangeError });
+const batchUpdate = z.object(batchFields).partial().strict()
+  .refine((value) => Object.keys(value).length > 0 && validBatchTimeRange(value), { message: batchTimeRangeError });
 
 const studentCreate = z.object({
   name: nonEmptyText(120),
@@ -225,6 +243,7 @@ const configs: Record<MasterDataResource, ResourceConfig> = {
     from: "batches AS b INNER JOIN courses AS c ON c.id = b.course_id LEFT JOIN trainers AS t ON t.id = b.trainer_id",
     select: `b.id, b.name, b.course_id AS courseId, c.name AS courseName,
       b.trainer_id AS trainerId, t.name AS trainerName, b.schedule_text AS scheduleText,
+      b.start_time AS startTime, b.end_time AS endTime,
       b.status, b.fee_paise AS feePaise, b.archived_at AS archivedAt,
       b.created_at AS createdAt, b.updated_at AS updatedAt`,
     fields: {
@@ -232,6 +251,8 @@ const configs: Record<MasterDataResource, ResourceConfig> = {
       courseId: "course_id",
       trainerId: "trainer_id",
       scheduleText: "schedule_text",
+      startTime: "start_time",
+      endTime: "end_time",
       status: "status",
       feePaise: "fee_paise",
     },
@@ -501,6 +522,57 @@ async function validateRelations(
   }
 }
 
+function getTrainerBatchIds(values: Record<string, unknown>): string[] {
+  const batchIds = values.batchIds ?? [];
+  if (!Array.isArray(batchIds) || !batchIds.every((id): id is string => typeof id === "string")) {
+    throw new Error("Validated trainer batch assignments are invalid");
+  }
+  return batchIds;
+}
+
+async function validateTrainerBatchAssignments(
+  database: D1Database,
+  batchIds: string[],
+  trainerId: string | null,
+): Promise<void> {
+  if (batchIds.length === 0) return;
+  const placeholders = batchIds.map(() => "?").join(", ");
+  const result = await database.prepare(
+    `SELECT id, trainer_id AS trainerId FROM batches
+     WHERE id IN (${placeholders}) AND archived_at IS NULL`,
+  ).bind(...batchIds).all<{ id: string; trainerId: string | null }>();
+  const rows = result.results ?? [];
+  if (rows.length !== batchIds.length) {
+    throw new ApiError("NOT_FOUND", "One or more selected batches were not found");
+  }
+  if (rows.some((batch) => batch.trainerId !== null && batch.trainerId !== trainerId)) {
+    throw new ApiError("CONFLICT", "One or more selected batches are already assigned to another trainer");
+  }
+}
+
+function trainerBatchAssignmentStatements(
+  database: D1Database,
+  trainerId: string,
+  batchIds: string[],
+  at: string,
+): D1PreparedStatement[] {
+  const statements: D1PreparedStatement[] = [];
+  const excludedBatches = batchIds.length
+    ? ` AND id NOT IN (${batchIds.map(() => "?").join(", ")})`
+    : "";
+  statements.push(database.prepare(
+    `UPDATE batches SET trainer_id = NULL, updated_at = ?
+     WHERE trainer_id = ?${excludedBatches}`,
+  ).bind(at, trainerId, ...batchIds));
+  if (batchIds.length > 0) {
+    statements.push(database.prepare(
+      `UPDATE batches SET trainer_id = ?, updated_at = ?
+       WHERE id IN (${batchIds.map(() => "?").join(", ")}) AND archived_at IS NULL`,
+    ).bind(trainerId, at, ...batchIds));
+  }
+  return statements;
+}
+
 function mergeValues(
   current: Record<string, unknown>,
   changes: Record<string, unknown>,
@@ -577,6 +649,24 @@ async function createResource(
   const values = await parseBody(context, createSchemas[resource]);
   const user = authenticatedUser(context);
   await validateRelations(context.env.DB, resource, values);
+  if (resource === "notices" && user.role === "teacher") {
+    const notice = values as z.output<typeof noticeCreate>;
+    if (notice.audienceType !== "batch" || !notice.batchId || notice.status === "Draft") {
+      throw new ApiError("FORBIDDEN", "Teachers may publish notices only to their assigned batches");
+    }
+    if (!user.trainerId) {
+      throw new ApiError("FORBIDDEN", "A trainer profile is required to create batch notices");
+    }
+    const assignedBatch = await context.env.DB.prepare(
+      `SELECT id FROM batches
+       WHERE id = ? AND trainer_id = ? AND archived_at IS NULL
+       LIMIT 1`,
+    ).bind(notice.batchId, user.trainerId).first<{ id: string }>();
+    if (!assignedBatch) {
+      throw new ApiError("FORBIDDEN", "Teachers may create notices only for their assigned batches");
+    }
+    notice.status = "Published";
+  }
   const studentPhoto = resource === "students"
     ? await assertAttachableFile(
       context.env.DB,
@@ -586,6 +676,9 @@ async function createResource(
     )
     : null;
   const id = prefixedUlid(config.idPrefix);
+  if (resource === "trainers") {
+    await validateTrainerBatchAssignments(context.env.DB, getTrainerBatchIds(values), null);
+  }
   const actor = user.id;
   const pepper = context.env.PEPPER;
 
@@ -638,15 +731,17 @@ async function createResource(
       if (!pepper) throw new Error("PEPPER is required for password operations");
       const now = new Date().toISOString();
       const trainerValues = { ...values };
+      const batchIds = getTrainerBatchIds(trainerValues);
       const loginId = String(trainerValues.loginId);
       delete trainerValues.loginId;
       const insert = insertStatement(context.env.DB, config, id, trainerValues, actor);
+      const batchAssignments = trainerBatchAssignmentStatements(context.env.DB, id, batchIds, now);
       const result = await createUserWithTempPassword(
         context.env.DB,
         { role: "teacher", loginId, name: String(values.name), trainerId: id },
         pepper,
         {
-          beforeUserInsert: [insert],
+          beforeUserInsert: [insert, ...batchAssignments],
           afterUserInsert: [auditInsertStatement(context.env.DB, {
             actorUserId: actor, action: "created", entity: config.singular,
             entityId: id, ip: requestIp(context), at: now,
@@ -709,6 +804,11 @@ async function updateResource(
   const changes = await parseBody(context, updateSchemas[resource]);
   const merged = mergeValues(current, changes);
   await validateRelations(context.env.DB, resource, merged);
+  const trainerBatchIdsChanged = resource === "trainers"
+    && Object.prototype.hasOwnProperty.call(changes, "batchIds");
+  if (trainerBatchIdsChanged) {
+    await validateTrainerBatchAssignments(context.env.DB, getTrainerBatchIds(changes), id);
+  }
   const photoChanged = resource === "students"
     && Object.prototype.hasOwnProperty.call(changes, "photoFileId");
   const studentPhoto = photoChanged
@@ -745,6 +845,14 @@ async function updateResource(
       context.env.DB.prepare(`UPDATE ${config.table} SET ${assignments.join(", ")} WHERE id = ?`)
         .bind(...bindings),
     ];
+    if (trainerBatchIdsChanged) {
+      statements.push(...trainerBatchAssignmentStatements(
+        context.env.DB,
+        id,
+        getTrainerBatchIds(changes),
+        at,
+      ));
+    }
     if (studentPhoto && changes.photoFileId !== current.photoFileId) {
       statements.push(activateFileStatement(context.env.DB, studentPhoto, at));
     }
@@ -840,6 +948,33 @@ async function readResource(
     includeArchived,
   );
   if (!record) throw new ApiError("NOT_FOUND", `${config.singular} not found`);
+  if (resource === "students") {
+    const admission = await context.env.DB.prepare(
+      `SELECT a.code AS admissionCode, a.applied_on AS appliedOn,
+         a.course_fee_paise AS courseFeePaise,
+         a.father_name AS fatherName, a.mother_name AS motherName,
+         a.date_of_birth AS dateOfBirth, a.birth_place AS birthPlace,
+         a.birth_mark AS birthMark,
+         a.gender, a.marital_status AS maritalStatus, a.spouse_name AS spouseName,
+         a.address, a.aadhaar_number AS aadhaarNumber,
+         a.caste_category AS casteCategory, a.caste, a.education,
+         a.education_stream AS educationStream,
+         a.terms_accepted_at AS termsAcceptedAt
+       FROM admissions AS a
+       WHERE a.student_id = ?
+       ORDER BY a.updated_at DESC
+       LIMIT 1`,
+    ).bind(record.id).first<Record<string, unknown>>();
+    if (admission) {
+      return context.json({
+        data: {
+          ...admission,
+          ...record,
+          aadhaarNumber: user.role === "admin" ? admission.aadhaarNumber ?? null : null,
+        },
+      });
+    }
+  }
   return context.json({ data: record });
 }
 
@@ -1004,7 +1139,11 @@ export function registerMasterDataRoutes(app: Hono<AppEnvironment>): void {
     const path = `/api/v1/${resource}`;
     app.get(path, requireAuth, (context) => listResources(context, resource));
     app.get(`${path}/:id`, requireAuth, (context) => readResource(context, resource));
-    app.post(path, requireRole("admin"), (context) => createResource(context, resource));
+    app.post(
+      path,
+      resource === "notices" ? requireRole("admin", "teacher") : requireRole("admin"),
+      (context) => createResource(context, resource),
+    );
     app.put(`${path}/:id`, requireRole("admin"), (context) => updateResource(context, resource));
     app.delete(`${path}/:id`, requireRole("admin"), (context) => archiveOrDelete(context, resource));
     if (configs[resource].archiveColumn) {

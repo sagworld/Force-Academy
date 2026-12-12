@@ -20,6 +20,9 @@ export default defineWorkersConfig({
           bindings: {
             TEST_ROUTES: "true",
             PEPPER: "vitest-only-pepper",
+            APP_MODE: "academy",
+            ACADEMY_CONNECTOR_TOKEN: "vitest+only/academy=connector-token-32-characters",
+            CONNECTOR_ENCRYPTION_KEY: "vitest-only-connector-encryption-key-32-chars",
             TEST_MIGRATIONS: JSON.stringify(testMigrations),
           },
         },

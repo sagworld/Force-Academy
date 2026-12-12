@@ -5,24 +5,48 @@ import type { AppEnvironment } from "../bindings.js";
 import { auditInsertStatement } from "../audit.js";
 import { authenticatedUser, requireRole } from "../auth.js";
 import { ApiError } from "../errors.js";
+import { activateFileStatement, assertAttachableFile } from "../files/service.js";
 import { createUserWithTempPassword } from "../users.js";
 
 const idValue = z.string().trim().min(1).max(64);
 const optionalText = (max: number) => z.string().trim().max(max).nullable().optional();
 const nonEmptyText = (max: number) => z.string().trim().min(1).max(max);
+const personName = (max: number) => z.string().trim().min(1).max(max)
+  .regex(/^[\p{L}\p{M}][\p{L}\p{M}\s.'’-]*$/u);
+const optionalPersonName = (max: number) => z.string().trim().max(max)
+  .regex(/^[\p{L}\p{M}][\p{L}\p{M}\s.'’-]*$/u).nullable().optional();
+const phoneNumber = z.string().trim().regex(/^\d{10}$/);
 const isoDate = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const date = new Date(`${value}T00:00:00.000Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 });
 const status = z.enum(["New", "Reviewing", "Not Approved"]);
 const admissionFields = {
-  name: nonEmptyText(120),
-  phone: nonEmptyText(40),
+  name: personName(120),
+  phone: phoneNumber,
   email: z.string().trim().max(254).email().nullable().optional(),
-  parentPhone: optionalText(40),
+  parentPhone: phoneNumber.nullable().optional(),
   courseId: idValue.nullable().optional(),
   batchId: idValue.nullable().optional(),
   courseFeePaise: z.number().int().min(0).nullable().optional(),
+  fatherName: personName(120),
+  motherName: personName(120),
+  dateOfBirth: isoDate,
+  birthPlace: nonEmptyText(160),
+  birthMark: optionalText(160),
+  gender: z.enum(["Male", "Female", "Other"]),
+  maritalStatus: z.enum(["Single", "Married", "Widowed", "Divorced"]),
+  spouseName: optionalPersonName(120),
+  address: nonEmptyText(500),
+  aadhaarNumber: z.string().trim().regex(/^\d{12}$/),
+  casteCategory: nonEmptyText(60),
+  caste: nonEmptyText(100),
+  education: nonEmptyText(160),
+  educationStream: optionalText(160),
+  heightCm: z.number().positive().nullable().optional(),
+  weightKg: z.number().positive().nullable().optional(),
+  photoFileId: idValue,
+  termsAccepted: z.literal(true),
   appliedOn: isoDate,
 };
 const createSchema = z.object({
@@ -58,6 +82,24 @@ interface AdmissionRow extends Record<string, unknown> {
   courseId: string | null;
   batchId: string | null;
   courseFeePaise: number | null;
+  fatherName: string | null;
+  motherName: string | null;
+  dateOfBirth: string | null;
+  birthPlace: string | null;
+  birthMark: string | null;
+  gender: "Male" | "Female" | "Other" | null;
+  maritalStatus: "Single" | "Married" | "Widowed" | "Divorced" | null;
+  spouseName: string | null;
+  address: string | null;
+  aadhaarNumber: string | null;
+  casteCategory: string | null;
+  caste: string | null;
+  education: string | null;
+  educationStream: string | null;
+  heightCm: number | null;
+  weightKg: number | null;
+  photoFileId: string | null;
+  termsAcceptedAt: string | null;
   status: "New" | "Reviewing" | "Approved" | "Not Approved";
   appliedOn: string;
   studentId: string | null;
@@ -71,6 +113,7 @@ interface StudentRow extends Record<string, unknown> {
   id: string;
   prn: string;
   name: string;
+  photoFileId: string | null;
   courseId: string | null;
   batchId: string | null;
 }
@@ -78,13 +121,27 @@ interface StudentRow extends Record<string, unknown> {
 const admissionSelect = `a.id, a.code, a.name, a.phone, a.email,
   a.parent_phone AS parentPhone, a.course_id AS courseId, c.name AS courseName,
   a.batch_id AS batchId, b.name AS batchName, a.course_fee_paise AS courseFeePaise,
+  a.father_name AS fatherName, a.mother_name AS motherName,
+  a.date_of_birth AS dateOfBirth, a.birth_place AS birthPlace,
+  a.birth_mark AS birthMark,
+  a.gender, a.marital_status AS maritalStatus, a.spouse_name AS spouseName,
+  a.address, a.aadhaar_number AS aadhaarNumber, a.caste_category AS casteCategory,
+  a.caste, a.education, a.education_stream AS educationStream,
+  a.height_cm AS heightCm, a.weight_kg AS weightKg,
+  a.photo_file_id AS photoFileId,
+  a.terms_accepted_at AS termsAcceptedAt,
   a.status, a.applied_on AS appliedOn, a.student_id AS studentId,
   a.decided_by AS decidedBy, a.decided_at AS decidedAt,
   a.created_at AS createdAt, a.updated_at AS updatedAt`;
+const admissionListSelect = admissionSelect.replace(
+  "a.aadhaar_number AS aadhaarNumber",
+  "NULL AS aadhaarNumber",
+);
 const admissionFrom = `admissions AS a
   LEFT JOIN courses AS c ON c.id = a.course_id
   LEFT JOIN batches AS b ON b.id = a.batch_id`;
 const studentSelect = `s.id, s.prn, s.name, s.email, s.phone,
+  s.photo_file_id AS photoFileId,
   s.parent_phone AS parentPhone, s.course_id AS courseId, c.name AS courseName,
   s.batch_id AS batchId, b.name AS batchName, s.status, s.joined_on AS joinedOn,
   s.created_at AS createdAt, s.updated_at AS updatedAt`;
@@ -187,6 +244,14 @@ async function createAdmission(
 ): Promise<Response> {
   const values = await parseBody(context, createSchema);
   await validateRelations(context.env.DB, values);
+  const user = authenticatedUser(context);
+  const photoFile = await assertAttachableFile(
+    context.env.DB,
+    values.photoFileId,
+    "student_photo",
+    user,
+  );
+  if (!photoFile) throw new ApiError("VALIDATION_ERROR", "A student photo is required");
   const counter = await context.env.DB.prepare(
     "UPDATE counters SET value = value + 1 WHERE key = 'adm' RETURNING value",
   ).first<{ value: number }>();
@@ -194,7 +259,6 @@ async function createAdmission(
   const id = prefixedUlid("adm");
   const code = `ADM-${String(counter.value).padStart(4, "0")}`;
   const at = new Date().toISOString();
-  const user = authenticatedUser(context);
   const fields: Record<string, unknown> = {
     ...values,
     status: values.status ?? "New",
@@ -203,19 +267,34 @@ async function createAdmission(
     courseId: values.courseId || null,
     batchId: values.batchId || null,
     courseFeePaise: values.courseFeePaise ?? null,
+    spouseName: values.spouseName || null,
+    termsAcceptedAt: at,
   };
+  delete fields.termsAccepted;
   try {
     await context.env.DB.batch([
       context.env.DB.prepare(
         `INSERT INTO admissions
          (id, code, name, phone, email, parent_phone, course_id, batch_id,
-          course_fee_paise, status, applied_on, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          course_fee_paise, father_name, mother_name, date_of_birth, birth_place,
+          birth_mark, gender, marital_status, spouse_name, address, aadhaar_number,
+          caste_category, caste, education, education_stream, height_cm, weight_kg,
+          photo_file_id, terms_accepted_at,
+          status, applied_on, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
+                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                 ?, ?, ?, ?, ?, ?)`,
       ).bind(
         id, code, fields.name, fields.phone, fields.email, fields.parentPhone,
-        fields.courseId, fields.batchId, fields.courseFeePaise, fields.status,
-        fields.appliedOn, at, at,
+        fields.courseId, fields.batchId, fields.courseFeePaise,
+        fields.fatherName, fields.motherName, fields.dateOfBirth, fields.birthPlace,
+        fields.birthMark ?? null, fields.gender, fields.maritalStatus, fields.spouseName, fields.address,
+        fields.aadhaarNumber, fields.casteCategory, fields.caste, fields.education,
+        fields.educationStream ?? null,
+        fields.heightCm ?? null, fields.weightKg ?? null,
+        fields.photoFileId, fields.termsAcceptedAt, fields.status, fields.appliedOn, at, at,
       ),
+      activateFileStatement(context.env.DB, photoFile, at),
       auditInsertStatement(context.env.DB, {
         actorUserId: user.id,
         action: "admission_created",
@@ -230,7 +309,7 @@ async function createAdmission(
   }
   const record = await getAdmission(context.env.DB, id);
   if (!record) throw new Error("Created admission could not be loaded");
-  return context.json({ data: record }, 201);
+  return context.json({ data: { ...record, aadhaarNumber: null } }, 201);
 }
 
 async function listAdmissions(context: Context<AppEnvironment>): Promise<Response> {
@@ -240,6 +319,8 @@ async function listAdmissions(context: Context<AppEnvironment>): Promise<Respons
   if (query.status) {
     predicates.push("a.status = ?");
     bindings.push(query.status);
+  } else {
+    predicates.push("a.status != 'Approved'");
   }
   if (query.search) {
     predicates.push(`(a.code LIKE ? ESCAPE '\\' OR a.name LIKE ? ESCAPE '\\'
@@ -255,7 +336,7 @@ async function listAdmissions(context: Context<AppEnvironment>): Promise<Respons
     context.env.DB.prepare(`SELECT COUNT(*) AS total FROM ${admissionFrom} ${where}`)
       .bind(...bindings).first<{ total: number }>(),
     context.env.DB.prepare(
-      `SELECT ${admissionSelect} FROM ${admissionFrom} ${where}
+      `SELECT ${admissionListSelect} FROM ${admissionFrom} ${where}
        ORDER BY ${parseSort(query.sort)} LIMIT ? OFFSET ?`,
     ).bind(...bindings, query.pageSize, offset).all<AdmissionRow>(),
   ]);
@@ -358,6 +439,14 @@ async function deleteAdmission(context: Context<AppEnvironment>): Promise<Respon
   const auditId = prefixedUlid("aud");
   const result = await context.env.DB.batch([
     context.env.DB.prepare(
+      `UPDATE files SET status = 'deleting', updated_at = ?
+       WHERE id = (SELECT photo_file_id FROM admissions WHERE id = ?)
+         AND status = 'active'
+         AND NOT EXISTS (
+           SELECT 1 FROM students WHERE photo_file_id = files.id
+         )`,
+    ).bind(at, id),
+    context.env.DB.prepare(
       "DELETE FROM admissions WHERE id = ? AND status != 'Approved' AND student_id IS NULL",
     ).bind(id),
     context.env.DB.prepare(
@@ -367,7 +456,7 @@ async function deleteAdmission(context: Context<AppEnvironment>): Promise<Respon
        WHERE NOT EXISTS (SELECT 1 FROM admissions WHERE id = ? AND status = 'Approved')`,
     ).bind(auditId, user.id, id, requestIp(context), at, at, at, id),
   ]);
-  if (result[0]?.meta.changes !== 1) {
+  if (result[1]?.meta.changes !== 1) {
     const latest = await getAdmission(context.env.DB, id);
     if (!latest) throw new ApiError("NOT_FOUND", "Admission not found");
     throw new ApiError("CONFLICT", "Approved admissions cannot be deleted");
@@ -437,21 +526,31 @@ async function approveAdmission(context: Context<AppEnvironment>): Promise<Respo
   const studentInsert = context.env.DB.prepare(
     `INSERT INTO students
      (id, prn, name, email, phone, parent_phone, course_id, batch_id, status,
-      joined_on, created_at, updated_at)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?, ?, ?
+      photo_file_id, joined_on, created_at, updated_at)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?, ?, ?, ?
      WHERE EXISTS (
        SELECT 1 FROM admissions
        WHERE id = ? AND status IN ('New', 'Reviewing') AND student_id IS NULL
      )`,
   ).bind(
     studentId, prn, admission.name, admission.email, admission.phone, admission.parentPhone,
-    admission.courseId, admission.batchId, admission.appliedOn, at, at, id,
+    admission.courseId, admission.batchId, admission.photoFileId, admission.appliedOn, at, at, id,
   );
   const feeInsert = admission.courseFeePaise && admission.courseFeePaise > 0
     ? context.env.DB.prepare(
       `INSERT INTO fee_plans (student_id, total_paise, updated_by, created_at, updated_at)
        SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM students WHERE id = ?)`,
     ).bind(studentId, admission.courseFeePaise, actor.id, at, at, studentId)
+    : null;
+  const courseChargeInsert = admission.courseFeePaise && admission.courseFeePaise > 0
+    ? context.env.DB.prepare(
+      `INSERT INTO fee_charges
+       (id, student_id, category, description, amount_paise, period_key, created_by, created_at, updated_at)
+       SELECT ?, ?, 'course', 'Course fee', ?, NULL, ?, ?, ?
+       WHERE EXISTS (SELECT 1 FROM students WHERE id = ?)`,
+    ).bind(
+      prefixedUlid("fee"), studentId, admission.courseFeePaise, actor.id, at, at, studentId,
+    )
     : null;
   const auditId = prefixedUlid("aud");
   const auditInsert = context.env.DB.prepare(
@@ -473,6 +572,7 @@ async function approveAdmission(context: Context<AppEnvironment>): Promise<Respo
         studentMustExist: studentId,
         afterUserInsert: [
           ...(feeInsert ? [feeInsert] : []),
+          ...(courseChargeInsert ? [courseChargeInsert] : []),
           context.env.DB.prepare(
             `UPDATE admissions
              SET status = 'Approved', student_id = ?, decided_by = ?, decided_at = ?, updated_at = ?
@@ -505,12 +605,79 @@ async function approveAdmission(context: Context<AppEnvironment>): Promise<Respo
   throw new ApiError("CONFLICT", "Admission changed while it was being approved");
 }
 
+async function unapproveAdmission(context: Context<AppEnvironment>): Promise<Response> {
+  const id = idValue.parse(context.req.param("id"));
+  const admission = await getAdmission(context.env.DB, id);
+  if (!admission) throw new ApiError("NOT_FOUND", "Admission not found");
+  if (admission.status !== "Approved" || !admission.studentId) {
+    throw new ApiError("CONFLICT", "Only an approved admission can be unapproved");
+  }
+
+  const student = await context.env.DB.prepare(
+    "SELECT id FROM students WHERE id = ? AND archived_at IS NULL",
+  ).bind(admission.studentId).first<{ id: string }>();
+  if (!student) throw new ApiError("CONFLICT", "The linked student is already archived");
+  const linkedUser = await context.env.DB.prepare(
+    "SELECT id FROM users WHERE student_id = ? AND role = 'student' LIMIT 1",
+  ).bind(admission.studentId).first<{ id: string }>();
+  if (!linkedUser) throw new Error("Approved student has no linked user account");
+
+  const actor = authenticatedUser(context);
+  const at = new Date().toISOString();
+  const result = await context.env.DB.batch([
+    context.env.DB.prepare(
+      `UPDATE admissions
+       SET status = 'Reviewing', student_id = NULL, decided_by = NULL, decided_at = NULL, updated_at = ?
+       WHERE id = ? AND status = 'Approved' AND student_id = ?`,
+    ).bind(at, id, admission.studentId),
+    context.env.DB.prepare(
+      `UPDATE students SET archived_at = ?, updated_at = ?
+       WHERE id = ? AND archived_at IS NULL`,
+    ).bind(at, at, admission.studentId),
+    context.env.DB.prepare(
+      "UPDATE users SET status = 'disabled', updated_at = ? WHERE student_id = ? AND role = 'student'",
+    ).bind(at, admission.studentId),
+    context.env.DB.prepare(
+      "DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE student_id = ? AND role = 'student')",
+    ).bind(admission.studentId),
+    auditInsertStatement(context.env.DB, {
+      actorUserId: actor.id,
+      action: "admission_unapproved",
+      entity: "admission",
+      entityId: id,
+      details: { studentId: admission.studentId },
+      ip: requestIp(context),
+      at,
+    }),
+    auditInsertStatement(context.env.DB, {
+      actorUserId: actor.id,
+      action: "archived",
+      entity: "student",
+      entityId: admission.studentId,
+      details: { reason: "admission_unapproved", admissionId: id },
+      ip: requestIp(context),
+      at,
+    }),
+  ]);
+  if (result[0]?.meta.changes !== 1 || result[1]?.meta.changes !== 1) {
+    throw new ApiError("CONFLICT", "Admission changed while it was being unapproved");
+  }
+  return context.json({ data: { status: "Reviewing" } });
+}
+
 export function registerAdmissionRoutes(app: Hono<AppEnvironment>): void {
   const adminOnly = requireRole("admin");
+  const noStore = async (context: Context<AppEnvironment>, next: () => Promise<void>) => {
+    await next();
+    context.header("Cache-Control", "private, no-store");
+  };
+  app.use("/api/v1/admissions", noStore);
+  app.use("/api/v1/admissions/*", noStore);
   app.get("/api/v1/admissions", adminOnly, listAdmissions);
   app.get("/api/v1/admissions/:id", adminOnly, readAdmission);
   app.post("/api/v1/admissions", adminOnly, createAdmission);
   app.put("/api/v1/admissions/:id", adminOnly, updateAdmission);
   app.delete("/api/v1/admissions/:id", adminOnly, deleteAdmission);
   app.post("/api/v1/admissions/:id/approve", adminOnly, approveAdmission);
+  app.post("/api/v1/admissions/:id/unapprove", adminOnly, unapproveAdmission);
 }

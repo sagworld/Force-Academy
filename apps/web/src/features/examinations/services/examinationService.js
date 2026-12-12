@@ -85,6 +85,22 @@ export async function setExamStatus(id, status) {
   ));
 }
 
+export async function listExamApprovalQueue() {
+  const response = await apiClient.get("exams/approval-queue");
+  if (!Array.isArray(response?.data)) {
+    throw new Error("The exam approval response must contain a data array.");
+  }
+  return response.data;
+}
+
+export async function decideExamApproval(id, status, note = "") {
+  const response = await apiClient.post(
+    `exams/${encodeURIComponent(id)}/approval`,
+    { status, ...(note ? { note } : {}) },
+  );
+  return response?.data ?? response;
+}
+
 export async function getExamAttempts(id, options = {}) {
   const response = await apiClient.get(
     `exams/${encodeURIComponent(id)}/attempts${queryString(options)}`,

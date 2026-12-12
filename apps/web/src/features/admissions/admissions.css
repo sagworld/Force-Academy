@@ -1,0 +1,87 @@
+.admission-wizard-modal { width: min(100%, 860px); max-height: min(94vh, 900px); }
+.admission-wizard-content { padding: 18px 22px 22px; }
+.admission-terms-list, .admission-print-terms { display: grid; gap: 12px; padding-left: 24px; color: #414b45; font-size: 13px; line-height: 1.65; }
+.admission-terms-list li::marker, .admission-print-terms li::marker { color: #568067; font-weight: 700; }
+.admission-terms-check { display: flex; align-items: flex-start; gap: 10px; margin: 20px 0 8px; padding: 13px; border: 1px solid #dfe9e1; border-radius: 9px; background: #f7faf7; color: #38453d; font-size: 13px; line-height: 1.5; }
+.admission-terms-check input { width: 17px; height: 17px; flex: 0 0 auto; margin: 1px 0 0; accent-color: #3d7653; }
+.admission-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px 15px; }
+.admission-field-wide { grid-column: 1 / -1; }
+.admission-form-grid textarea { min-height: 80px; resize: vertical; }
+.admission-photo-help { margin: 7px 0 0; color: #8a948d; font-size: 11px; }
+.admission-photo-preview { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.admission-photo-preview img { width: 76px; height: 76px; border: 2px solid #edf3ee; border-radius: 50%; object-fit: cover; }
+.admission-wizard-content .modal-footer { margin-top: 18px; }
+.admission-wizard-content h3 { margin: 0 0 12px; color: #34443a; font-size: 17px; }
+.admission-undertaking-text { color: #414b45; font-size: 14px; line-height: 1.85; }
+.admission-signature-note { margin: 20px 0 0; color: #7d8981; font-size: 12px; }
+.admission-save-success { display: flex; align-items: center; gap: 9px; padding: 12px; border-radius: 9px; color: #286343; background: #eef7f0; }
+.admission-print-toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 9px; margin: 14px 0; }
+.admission-print-document { display: grid; gap: 14px; }
+.admission-print-page { position: relative; min-height: 680px; padding: 28px 32px; border: 1px solid #dfe5e0; border-top: 5px solid #2e6846; border-radius: 12px; background: #fff; color: #202820; box-shadow: 0 12px 30px rgb(34 68 45 / 10%); }
+.admission-print-page.admission-pdf-export { box-sizing: border-box; min-height: auto; padding: 8mm; border: 1px solid #dfe9e1; border-top: 3px solid #2e6846; border-radius: 4px; box-shadow: none; }
+.admission-pdf-export .admission-print-header { margin-bottom: 18px; }
+.admission-pdf-export .admission-print-terms { gap: 10px; font-size: 11pt; }
+.admission-pdf-export .admission-print-logo { width: 20mm; height: 20mm; }
+.admission-pdf-export .admission-print-table th, .admission-pdf-export .admission-print-table td { padding: 4px 5px; font-size: 9pt; }
+.admission-pdf-export .admission-print-photo { width: 24mm; height: 29mm; }
+.admission-print-header { display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; align-items: center; gap: 10px; margin-bottom: 22px; padding: 14px 12px 12px; border-bottom: 2px solid #3d7653; border-radius: 9px 9px 0 0; background: #f1f7f2; text-align: center; }
+.admission-print-logo { grid-column: 1; grid-row: 1; width: 60px; height: 60px; object-fit: contain; }
+.admission-print-brand { grid-column: 2; grid-row: 1; }
+.admission-print-header h1 { margin: 0; color: #2e6846; font-size: 21px; }
+.admission-print-brand p { margin: 4px 0 0; color: #4a574e; font-size: 10px; font-weight: 500; }
+.admission-print-header h2 { grid-column: 1 / -1; justify-self: center; margin: 5px 0 0; padding: 6px 18px; border-radius: 999px; background: #e2eee5; color: #24583a; font-size: 15px; }
+.admission-print-terms { font-size: 13px; }
+.admission-print-acceptance { margin-top: 28px; padding: 10px; border: 1px solid #b8d0be; border-left: 4px solid #3d7653; border-radius: 6px; background: #f1f7f2; color: #2e6846; font-size: 12px; }
+.admission-print-form-meta { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-size: 12px; }
+.admission-print-form-meta span { padding: 7px 10px; border-radius: 6px; background: #f1f7f2; color: #2e6846; }
+.admission-print-photo { width: 72px; height: 86px; border: 1px solid #87958a; object-fit: cover; }
+.admission-print-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.admission-print-table th, .admission-print-table td { border: 1px solid #68756b; padding: 6px 7px; font-size: 11px; line-height: 1.4; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.admission-print-table thead th { border-color: #2e6846; background: #2e6846; color: #fff; text-align: center; }
+.admission-print-table tbody tr:nth-child(even) { background: #f1f7f2; }
+.admission-print-table tbody td:first-child { background: #fbf5e8; color: #805f22; font-weight: 700; }
+.admission-print-table th:first-child, .admission-print-table td:first-child { width: 10%; text-align: center; }
+.admission-print-table tbody th { width: 34%; font-weight: 600; }
+.admission-print-date { display: flex; justify-content: space-between; margin-top: 38px; font-size: 12px; }
+.admission-signatures { display: flex; justify-content: space-between; gap: 32px; margin-top: 62px; }
+.admission-signatures div { display: grid; width: 42%; gap: 7px; padding-top: 8px; border-top: 1px solid #354239; text-align: center; font-size: 11px; }
+.admission-signatures b { font-size: 12px; font-weight: 500; }
+.admission-office-use { margin-top: 46px; padding: 12px; border: 1px solid #c5d7c8; border-left: 4px solid #c19a4a; border-radius: 7px; background: #f7faf7; }
+.admission-office-use h2 { margin: 0 0 10px; color: #2e6846; font-size: 14px; }
+.admission-office-use p { margin: 7px 0; font-size: 12px; }
+.admission-whatsapp-button { border-color: #198754; background: #198754; color: #fff; }
+.admission-whatsapp-button:hover:not(:disabled) { background: #146c43; }
+
+@media (max-width: 640px) {
+  .admission-wizard-content { padding: 14px 15px 18px; }
+  .admission-form-grid { grid-template-columns: 1fr; }
+  .admission-field-wide { grid-column: auto; }
+  .admission-print-page { min-height: auto; padding: 20px; }
+  .admission-print-header { grid-template-columns: 48px minmax(0, 1fr) 48px; }
+  .admission-print-logo { width: 46px; height: 46px; }
+  .admission-print-photo { width: 60px; height: 72px; }
+}
+
+@page { size: A4; margin: 14mm; }
+
+@media print {
+  body * { visibility: hidden !important; }
+  .admission-wizard-backdrop { position: static !important; display: block !important; padding: 0 !important; background: transparent !important; }
+  .admission-wizard-modal { position: static !important; width: auto !important; max-height: none !important; overflow: visible !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+  .admission-wizard-modal > *:not(.admission-wizard-content) { display: none !important; }
+  .admission-wizard-content > :not(.admission-print-document) { display: none !important; }
+  .admission-wizard-content { padding: 0 !important; }
+  .admission-print-document, .admission-print-document * { visibility: visible !important; }
+  .admission-print-document { display: block !important; position: static !important; width: auto !important; }
+  .admission-print-page { box-sizing: border-box; min-height: auto; padding: 8mm; border: 1px solid #dfe9e1; border-top: 3px solid #2e6846; border-radius: 4px; break-inside: avoid; page-break-inside: avoid; break-after: page; page-break-after: always; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .admission-print-page:last-child { break-after: auto; page-break-after: auto; }
+  .admission-print-header { margin-bottom: 18px; }
+  .admission-print-terms { gap: 10px; font-size: 11pt; }
+  .admission-print-logo { width: 20mm; height: 20mm; }
+  .admission-print-table th, .admission-print-table td { padding: 4px 5px; font-size: 9pt; }
+  .admission-print-table thead th { background: #2e6846 !important; color: #fff !important; }
+  .admission-print-table tbody tr:nth-child(even) { background: #f1f7f2 !important; }
+  .admission-print-table tbody td:first-child { background: #fbf5e8 !important; }
+  .admission-print-photo { width: 24mm; height: 29mm; }
+  .admission-print-header, .admission-print-header h2, .admission-print-acceptance, .admission-print-form-meta span, .admission-office-use { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

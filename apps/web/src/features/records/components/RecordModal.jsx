@@ -11,7 +11,7 @@ const API_BACKED_PAGES = new Set([
 
 export function RecordModal({
   page, record, students = [], batches = [], trainers = [], courses = [],
-  canForce = false, onClose, onSave, locale,
+  canForce = false, onClose, onSave, locale, user,
 }) {
   const t = (value) => translate(locale, value);
   const initialCourse = page === "Admissions"
@@ -21,7 +21,8 @@ export function RecordModal({
       : courses[0]?.id || "";
   const initialBatch = record?.batchId || "";
   const initialAudience = record?.audienceType
-    || (record?.audience && !["All students", "All batches"].includes(record.audience) ? "batch" : "all");
+    || (user?.role === "teacher" ? "batch"
+      : record?.audience && !["All students", "All batches"].includes(record.audience) ? "batch" : "all");
   const [selectedCourse, setSelectedCourse] = useState(initialCourse);
   const [selectedBatch, setSelectedBatch] = useState(initialBatch);
   const [selectedAudience, setSelectedAudience] = useState(initialAudience);
@@ -36,25 +37,32 @@ export function RecordModal({
   const fields = useMemo(() => {
     const defaults = {
       Courses: [["name", "Course name"], ["feeAmount", "Default fee"], ["status", "Status"]],
-      "Notice Board": [["title", "Notice title"], ["description", "Notice message"], ["audienceType", "Audience"], ["batchId", "Batch"], ["publishedOn", "Notice date"], ["status", "Status"]],
+      "Notice Board": user?.role === "teacher"
+        ? [["title", "Notice title"], ["description", "Notice message"], ["batchId", "Batch"], ["publishedOn", "Notice date"]]
+        : [["title", "Notice title"], ["description", "Notice message"], ["audienceType", "Audience"], ["batchId", "Batch"], ["publishedOn", "Notice date"], ["status", "Status"]],
       Students: [["name", "Full name"], ["email", "Email"], ["phone", "Phone number"], ["parentPhone", "Parents number"], ["courseId", "Course"], ["batchId", "Batch"], ["joinedOn", "Joined on"], ...(record ? [["prn", "PRN Number"]] : []), ["status", "Status"]],
       Admissions: [["name", "Applicant name"], ["phone", "Phone number"], ["email", "Email"], ["parentPhone", "Parents number"], ["courseId", "Course"], ["batchId", "Batch"], ["courseFee", "Course fee"], ["appliedOn", "Application date"], ["status", "Status"]],
-      "Batches & Classes": [["name", "Batch name"], ["courseId", "Course"], ["feeAmount", "Course fee"], ["trainerId", "Lead trainer"], ["scheduleText", "Schedule"], ["status", "Status"]],
+      "Batches & Classes": [["name", "Batch name"], ["courseId", "Course"], ...(record ? [["feeAmount", "Course fee"]] : []), ["trainerId", "Lead trainer"], ["scheduleText", "Schedule"], ["startTime", "Start time"], ["endTime", "End time"], ["status", "Status"]],
       Timetable: [["batchId", "Batch"], ["dayOfWeek", "Day"], ["startTime", "Start time"], ["endTime", "End time"], ["activityType", "Session type"], ["title", "Activity name"], ["location", "Location"], ["trainerId", "Trainer"], ["status", "Status"]],
       "Class Attendance": [["name", "Student name"], ["batch", "Batch"], ["date", "Date"], ["time", "Check-in time"], ["status", "Attendance status"]],
       "Ground Management": [["name", "Facility name"], ["type", "Activity type"], ["schedule", "Schedule"], ["capacity", "Capacity"], ["status", "Availability"]],
       "Fees & Payments": [["name", "Student name"], ["description", "Payment description"], ["amount", "Amount"], ["date", "Payment date"], ["status", "Payment status"]],
-      "Teachers & Trainers": [["name", "Trainer name"], ...(!record ? [["loginId", "Login ID"]] : []), ["email", "Email"], ["phone", "Phone number"], ["roleTitle", "Role"], ["specialization", "Specialization"], ["status", "Availability"]],
+      "Teachers & Trainers": [["name", "Trainer name"], ...(!record ? [["loginId", "Login ID"]] : []), ["email", "Email"], ["phone", "Phone number"], ["roleTitle", "Role"], ["specialization", "Specialization"], ["batchIds", "Assigned course & batches"], ["status", "Availability"]],
       Examinations: [["name", "Examination name"], ["subject", "Subject"], ["date", "Date and time"], ["duration", "Duration"], ["students", "Candidates"], ["status", "Status"]],
       "Results & Rankings": [["name", "Student name"], ["score", "Score"], ["percentile", "Percentile"], ["batch", "Batch"], ["status", "Performance"]],
     };
     return defaults[page] || [];
-  }, [page, record]);
+  }, [page, record, user]);
 
   async function submit(event, force = false) {
     event.preventDefault();
-    const values = Object.fromEntries(new FormData(event.currentTarget).entries());
+    const formData = new FormData(event.currentTarget);
+    const values = Object.fromEntries(formData.entries());
     const updated = { ...record, ...values };
+    if (page === "Notice Board" && user?.role === "teacher") {
+      updated.audienceType = "batch";
+      updated.status = "Published";
+    }
     if (page === "Students") {
       updated.joinedOn = values.joinedOn || localDateKey(new Date());
       updated.courseId = values.courseId || null;
@@ -63,6 +71,10 @@ export function RecordModal({
     }
 
     if (isAdmission) {
+      if (values.status === "Approved" && !values.courseId) {
+        setFormError(t("A course is required before approving an admission"));
+        return;
+      }
       const courseFee = values.courseFee === "" ? null : Number(values.courseFee);
       if (courseFee !== null && (!Number.isFinite(courseFee) || courseFee < 0)) {
         setFormError(t("Enter a valid course fee."));
@@ -76,16 +88,34 @@ export function RecordModal({
       updated.appliedOn = values.appliedOn || localDateKey(new Date());
     }
     if (page === "Batches & Classes") {
-      const courseFee = Number(values.feeAmount);
-      if (!Number.isFinite(courseFee) || courseFee <= 0) {
-        setFormError(t("Enter a course fee greater than zero."));
+      const hasStartTime = Boolean(values.startTime);
+      const hasEndTime = Boolean(values.endTime);
+      if ((!record && (!hasStartTime || !hasEndTime)) || hasStartTime !== hasEndTime) {
+        setFormError(t("Enter both start and end times."));
         return;
       }
-      updated.feeAmount = courseFee;
+      if (hasStartTime && values.startTime >= values.endTime) {
+        setFormError(t("End time must be later than start time."));
+        return;
+      }
+      updated.startTime = values.startTime || null;
+      updated.endTime = values.endTime || null;
+      if (values.feeAmount !== undefined) {
+        const courseFee = Number(values.feeAmount);
+        if (!Number.isFinite(courseFee) || courseFee <= 0) {
+          setFormError(t("Enter a course fee greater than zero."));
+          return;
+        }
+        updated.feeAmount = courseFee;
+      }
       updated.trainerId = values.trainerId || null;
     }
     if (page === "Notice Board") {
-      if (values.audienceType === "batch") updated.batchId = values.batchId || null;
+      if (user?.role === "teacher") {
+        updated.audienceType = "batch";
+        updated.batchId = values.batchId || null;
+        updated.status = "Published";
+      } else if (values.audienceType === "batch") updated.batchId = values.batchId || null;
       else delete updated.batchId;
       updated.publishedOn = values.publishedOn || null;
     }
@@ -107,7 +137,10 @@ export function RecordModal({
       updated.amount = formatFeeAmount(amount);
       updated.date = values.date || localDateKey(new Date());
     }
-    if (page === "Teachers & Trainers") updated.color = record?.color || "sage";
+    if (page === "Teachers & Trainers") {
+      updated.color = record?.color || "sage";
+      updated.batchIds = formData.getAll("batchIds");
+    }
     if (!record && !API_BACKED_PAGES.has(page)) {
       const name = values.name || "";
       updated.id = `${page.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`;
@@ -147,10 +180,10 @@ export function RecordModal({
   const entity = page === "Notice Board" ? "notice" : page === "Courses" ? "course" : page === "Students" ? "student" : page === "Teachers & Trainers" ? "trainer" : page === "Fees & Payments" ? "payment" : page === "Batches & Classes" ? "batch" : page === "Ground Management" ? "facility" : page === "Notes" ? "note" : page === "Academy Profile" ? "academy profile" : page === "Admissions" ? "application" : page === "Examinations" ? "examination" : "record";
   const statuses = isAdmission
     ? record?.status === "Reviewing"
-      ? ["Reviewing", "Not Approved"]
+      ? ["Reviewing", "Not Approved", "Approved"]
       : record?.status === "Not Approved"
-        ? ["Not Approved", "Reviewing"]
-        : ["New", "Reviewing", "Not Approved"]
+        ? ["Not Approved", "Reviewing", "Approved"]
+        : ["New", "Reviewing", "Not Approved", "Approved"]
     : {
     Courses: ["Active", "Inactive"],
     "Notice Board": ["Published", "Draft"],
@@ -223,8 +256,41 @@ export function RecordModal({
         {trainers.map((trainer) => <option key={trainer.id} value={trainer.id}>{trainer.name}</option>)}
       </select>;
     }
+    if (page === "Teachers & Trainers" && key === "batchIds") {
+      return <fieldset key={key} className="trainer-batch-assignments">
+        <legend>{t(label)}</legend>
+        <p>{t("Select one or more batches for this trainer.")}</p>
+        {batches.length > 0
+          ? <div className="trainer-batch-assignment-list">{batches.map((batch) => {
+            const assignedElsewhere = typeof batch.trainerId === "string"
+              && batch.trainerId !== record?.id;
+            const courseName = batch.courseName
+              || courses.find((course) => course.id === batch.courseId)?.name
+              || t("Course unavailable");
+            const trainerName = batch.trainerName
+              || trainers.find((trainer) => trainer.id === batch.trainerId)?.name
+              || t("another trainer");
+            return <label className="trainer-batch-assignment" key={batch.id}>
+              <input
+                type="checkbox"
+                name="batchIds"
+                value={batch.id}
+                defaultChecked={batch.trainerId === record?.id}
+                disabled={assignedElsewhere}
+              />
+              <span><b>{batch.name}</b><small>{courseName}</small>
+                {assignedElsewhere && <small>{t("Assigned to")} {trainerName}</small>}
+              </span>
+            </label>;
+          })}</div>
+          : <p>{t("Create a course and batch before assigning one to a trainer.")}</p>}
+      </fieldset>;
+    }
     if (page === "Batches & Classes" && key === "feeAmount") {
       return <input name={key} type="number" min="0.01" step="0.01" defaultValue={record?.feeAmount ?? ""} placeholder={t("Enter course fee in rupees")} required />;
+    }
+    if (page === "Batches & Classes" && ["startTime", "endTime"].includes(key)) {
+      return <input name={key} type="time" defaultValue={record?.[key] || ""} required={!record} />;
     }
     if (page === "Notice Board" && key === "audienceType") {
       return <select name={key} value={selectedAudience} onChange={(event) => {
@@ -296,7 +362,8 @@ export function RecordModal({
     }
     if (["Admissions", "Students"].includes(page) && ["phone", "parentPhone"].includes(key)) {
       const required = key === "phone";
-      return <input name={key} type="tel" maxLength="40" defaultValue={record?.[key] || ""} placeholder={t("Enter phone number")} required={required} />;
+      const admission = page === "Admissions";
+      return <input name={key} type="tel" inputMode={admission ? "numeric" : undefined} pattern={admission ? "[0-9]{10}" : undefined} maxLength={admission ? 10 : 40} defaultValue={record?.[key] || ""} placeholder={t("Enter phone number")} required={required} />;
     }
     if (page === "Students" && key === "email") {
       return <input name={key} type="email" maxLength="254" defaultValue={record?.[key] || ""} placeholder={t("Optional email")} />;
@@ -309,6 +376,17 @@ export function RecordModal({
     }
     if (page === "Notice Board" && key === "title") {
       return <input name={key} maxLength="160" defaultValue={record?.title || record?.name || ""} placeholder={`${t("Enter")} ${t(label).toLowerCase()}`} required />;
+    }
+    if (page === "Admissions" && key === "name") {
+      return <input
+        name={key}
+        type="text"
+        maxLength={120}
+        pattern={"[\\p{L}\\p{M}][\\p{L}\\p{M}\\s.'’\\-]*"}
+        defaultValue={record?.[key] || ""}
+        placeholder={`${t("Enter")} ${t(label).toLowerCase()}`}
+        required
+      />;
     }
     return <input
       name={key}
@@ -329,6 +407,7 @@ export function RecordModal({
       <div className="modal-heading"><div><span className="modal-kicker">{t(page === "Notice Board" ? (record ? "EDIT NOTICE" : "NEW NOTICE") : (record ? "UPDATE RECORD" : "NEW RECORD"))}</span><h2>{t(page === "Notice Board" ? (record ? "Edit notice" : "Add notice") : `${record ? "Edit" : "Add"} ${entity}`)}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label={t("Close dialog")}><X size={19} /></button></div>
       <div className="modal-fields">{fields.map(([key, label]) => {
         if (page === "Notice Board" && key === "batchId" && selectedAudience !== "batch") return null;
+        if (page === "Teachers & Trainers" && key === "batchIds") return renderInput(key, label);
         return <label className="field-label" key={key}>{t(label)}{renderInput(key, label)}</label>;
       })}</div>
       {page === "Students" && <div className="question-attachment-editor">

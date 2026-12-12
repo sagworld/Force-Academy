@@ -395,7 +395,7 @@ describe("B1b authentication and academy profile", () => {
     );
     const branding = await apiRequest("/api/v1/public/branding");
     await expect(branding.json()).resolves.toEqual({
-      data: { name: "Shaurya Career Academy", subtitle: "", hasLogo: false },
+      data: { name: "Shaurya Career Academy", subtitle: "", instagramId: "", hasLogo: false },
     });
 
     await expectRoleMatrix(
@@ -413,6 +413,7 @@ describe("B1b authentication and academy profile", () => {
       address: "Pune",
       phone: "1234567890",
       email: "hello@example.test",
+      instagramId: "@shaurya_academy",
       settings: { resultThresholds: { excellent: 90, good: 65 } },
     };
     await expectRoleMatrix(
@@ -429,12 +430,26 @@ describe("B1b authentication and academy profile", () => {
       role: "admin",
       cookie: getFixtures().users.admin.cookie,
     });
-    await expect(profile.json()).resolves.toMatchObject({
+    const profileBody = await profile.json() as {
+      data: { academyCode: string; name: string; subtitle: string; address: string; instagramId: string; settings: unknown };
+    };
+    expect(profileBody.data.academyCode).toMatch(/^[A-F0-9]{12}$/);
+    expect(profileBody).toMatchObject({
       data: {
         name: body.name,
         subtitle: body.subtitle,
         address: body.address,
+        instagramId: body.instagramId,
         settings: body.settings,
+      },
+    });
+    const publicAfterUpdate = await apiRequest("/api/v1/public/branding");
+    await expect(publicAfterUpdate.json()).resolves.toEqual({
+      data: {
+        name: body.name,
+        subtitle: body.subtitle,
+        instagramId: body.instagramId,
+        hasLogo: false,
       },
     });
     const fieldsOnly = await apiRequest("/api/v1/academy-profile", {
@@ -453,6 +468,7 @@ describe("B1b authentication and academy profile", () => {
       data: {
         name: "Fields-only update",
         settings: body.settings,
+        academyCode: profileBody.data.academyCode,
       },
     });
     const invalid = await apiRequest("/api/v1/academy-profile", {
@@ -463,6 +479,15 @@ describe("B1b authentication and academy profile", () => {
       body: { ...body, logoFileId: "file_123" },
     });
     expect(invalid.status).toBe(400);
+
+    const immutableCode = await apiRequest("/api/v1/academy-profile", {
+      role: "admin",
+      cookie: getFixtures().users.admin.cookie,
+    }, {
+      method: "PUT",
+      body: { ...body, academyCode: "ACA-00000000000000000000000000000000" },
+    });
+    expect(immutableCode.status).toBe(400);
   });
 
   it("checks Origin on every POST route", async () => {

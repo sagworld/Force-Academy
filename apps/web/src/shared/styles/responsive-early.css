@@ -18,10 +18,10 @@
   .student-overview-stats, .student-detail-grid, .student-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .student-overview-title .avatar.large { width: 44px; height: 44px; }
 }
-.modal-heading, .exam-modal-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 21px 16px; border-bottom: 1px solid #eef0ee; }
-.modal-kicker { color: #7b8b7e; font-size: 8px; letter-spacing: 1.1px; font-weight: 700; }
-.modal-heading h2, .exam-modal-head h2 { margin: 5px 0 0; color: #27332b; font: 700 19px "Manrope", sans-serif; letter-spacing: -.45px; }
-.modal-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 15px 13px; padding: 20px 21px; }
+.modal-heading, .exam-modal-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 22px 16px; border-bottom: 1px solid #e7ede8; }
+.modal-kicker { color: #5d7b67; font-size: 10px; letter-spacing: 1px; font-weight: 700; text-transform: uppercase; }
+.modal-heading h2, .exam-modal-head h2 { margin: 5px 0 0; color: #1e2d24; font: 700 20px "Manrope", sans-serif; letter-spacing: -.45px; }
+.modal-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 14px; padding: 20px 22px; }
 .academy-logo-editor { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; padding: 0 21px 20px; }
 .academy-logo-editor input[type="file"] { height: auto; padding: 7px; }
 .academy-logo-preview { display: flex; align-items: center; gap: 9px; }
@@ -37,9 +37,9 @@
 .question-download-link { display: inline-flex; align-items: center; gap: 5px; color: #347551; font-size: 9px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .question-download-link:hover { color: #214f37; text-decoration: underline; }
 button.question-download-link { padding: 0; border: 0; background: transparent; font: inherit; cursor: pointer; }
-.field-label { min-width: 0; position: relative; display: flex; flex-direction: column; gap: 7px; color: #59645c; font-size: 10px; font-weight: 600; }
-.field-label input, .field-label select, .field-label textarea { width: 100%; height: 37px; padding: 0 10px; border: 1px solid #e5e9e5; border-radius: 6px; outline: 0; color: #38453d; background: #fff; font-size: 11px; font-weight: 400; }
-.field-label textarea { height: 70px; grid-column: 1 / -1; padding: 8px 10px; resize: vertical; }
+.field-label { min-width: 0; position: relative; display: flex; flex-direction: column; gap: 7px; color: #435248; font-size: 11.5px; font-weight: 600; }
+.field-label input, .field-label select, .field-label textarea { width: 100%; height: 40px; padding: 0 11px; border: 1px solid #dce4dd; border-radius: 9px; outline: 0; color: #24332a; background: #fff; font-size: 12.5px; font-weight: 400; }
+.field-label textarea { height: 76px; grid-column: 1 / -1; padding: 9px 11px; resize: vertical; }
 .field-label:has(textarea) { grid-column: 1 / -1; }
 .field-label input:focus, .field-label select:focus, .field-label textarea:focus { border-color: #83aa90; box-shadow: 0 0 0 3px #7caf8d1c; }
 .field-label input::placeholder, .field-label textarea::placeholder { color: #acb3ae; }

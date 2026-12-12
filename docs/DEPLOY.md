@@ -51,7 +51,15 @@ Remove-Item -LiteralPath .\create-admin.sql
 npm run dev:all
 ```
 
-The bootstrap command prints its generated temporary password once. `npm run dev:all` starts Vite on port 5173 and a local-only Worker on port 8787; Vite proxies `/api` to that Worker. `npm run dev:api` runs only the local Worker after building the web app. Every Wrangler invocation above is pinned to the production config/environment but uses `--local`; it does not deploy or access remote resources.
+The bootstrap command prints its generated temporary password once. `npm run dev:all` starts Vite on port 5173 and the local Academy Worker on port 8787; after Prime local setup, it also starts the isolated Prime Worker on port 8788. Vite proxies `/api` to Academy and `/prime-api` to Prime, so both portal choices use the same login page while keeping their databases separate. Local Workers accept the Vite origin for mutation requests. Vite uses strict port binding so it will not silently move to a different origin. Every Wrangler invocation above uses `--local`; it does not deploy or access remote resources.
+
+## Prime paper connector prerequisites
+
+The current Wrangler configuration is the single academy deployment. Do not set `APP_MODE=prime` on it and do not point a Prime portal at the academy D1 database. Prime mode requires a separately approved Worker deployment and isolated D1 database; those resources and a Prime domain are not defined or provisioned by this repository.
+
+For a local-only alternative while Prime production infrastructure is unavailable, run `npm run prime:local:setup` once, then `npm run prime:local`. Academy and Prime sign in from the same Academy login page at `http://localhost:5173`; choose the portal there. The Academy API uses port 8787, while Prime uses its isolated local D1 and API on port 8788. Setup prints a one-time temporary Prime login; change the password at first sign-in. This local setup is not public and must not be used as a production deployment.
+
+Before enabling the workflow, apply migrations `0021_prime_exam_connectors.sql`, `0022_academy_connector_invitations.sql`, `0023_academy_profile_code.sql`, `0024_shorten_academy_code.sql`, and `0025_shorten_academy_code_again.sql` to every academy database and the separately provisioned Prime database. The migrations assign each academy profile a permanent 12-character random code; it is an identifier, not a credential. Configure a distinct random `ACADEMY_CONNECTOR_TOKEN` secret on every academy Worker and ensure its `APP_ORIGIN` is its HTTPS `*.primesolutions.app` origin. An academy admin generates a separate 30-minute one-time enrollment code from Academy Profile; a Prime user enters that code under **PRIME → Academy Connectors**. The Prime Worker claims the code server-to-server and encrypts the persistent connector token at rest. Configure `APP_MODE=prime` and a private `CONNECTOR_ENCRYPTION_KEY` secret only on the Prime Worker. Never reuse the academy database, connector token, or password pepper as the Prime portal's secret material. Generate the Prime login SQL with `npm run prime:user-sql -- --login-id <id> --name <name> --generate-password`; apply it only to the isolated Prime database after its migrations are installed. Production provisioning and deployment remain manual and require owner approval.
 
 ## One-time production setup
 

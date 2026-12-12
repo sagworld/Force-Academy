@@ -43,7 +43,7 @@ export default function Sidebar({
           </div>
         )}
       </nav>
-      {!collapsed && <div className="sidebar-bottom"><div className="user-profile"><Avatar initials={user.role === "admin" ? "CM" : user.role === "teacher" ? "VS" : "AP"} color="sage" /><div><b>{user.name}</b><span>{t(user.role === "admin" ? "Academy admin" : user.role === "teacher" ? "Teacher account" : "Student account")}</span></div><button onClick={onLogout} aria-label={t("Sign out")}><LogOut size={16} /></button></div></div>}
+      {!collapsed && <div className="sidebar-bottom"><div className="user-profile"><Avatar initials={user.role === "prime" ? "PS" : user.role === "admin" ? "CM" : user.role === "teacher" ? "VS" : "AP"} color="sage" /><div><b>{user.name}</b><span>{t(user.role === "prime" ? "Prime account" : user.role === "admin" ? "Academy admin" : user.role === "teacher" ? "Teacher account" : "Student account")}</span></div><button onClick={onLogout} aria-label={t("Sign out")}><LogOut size={16} /></button></div></div>}
       {collapsed && <button className="collapsed-logout" onClick={onLogout} title={t("Sign out")}><LogOut size={17} /></button>}
     </aside>
   </>;

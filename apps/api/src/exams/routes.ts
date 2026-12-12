@@ -3,7 +3,7 @@ import type { Context, Hono } from "hono";
 import { prefixedUlid } from "../../../../shared/ids.js";
 import type { AppEnvironment, AuthenticatedUser } from "../bindings.js";
 import { auditInsertStatement } from "../audit.js";
-import { authenticatedUser, requireAuth } from "../auth.js";
+import { authenticatedUser, requireAuth, requireRole } from "../auth.js";
 import { ApiError } from "../errors.js";
 import {
   finalizeAllOverdueAttempts, finalizeAttempt, finalizeOverdueAttempts, getAttempt,
@@ -56,6 +56,10 @@ const questionListSchema = z.object({
 }).strict();
 const statusSchema = z.object({
   status: z.enum(["Draft", "Scheduled", "Closed"]),
+}).strict();
+const approvalSchema = z.object({
+  status: z.enum(["Approved", "Rejected"]),
+  note: z.string().trim().max(500).optional(),
 }).strict();
 const answersSchema = z.object({
   answers: z.array(z.object({
@@ -304,7 +308,23 @@ export async function assertExamManager(
     ).bind(examId, ...scope.bindings).first<{ id: string }>();
     if (!visible) throw new ApiError("NOT_FOUND", "Exam not found");
   }
+  const approval = await database.prepare(
+    "SELECT status FROM exam_approval_requests WHERE exam_id = ? LIMIT 1",
+  ).bind(examId).first<{ status: "Pending" | "Approved" | "Rejected" }>();
+  if (approval?.status === "Pending") {
+    throw new ApiError("CONFLICT", "Prime papers must be approved or rejected from the approval queue");
+  }
   return exam;
+}
+
+async function getApprovalStatus(
+  database: D1Database,
+  examId: string,
+): Promise<"Pending" | "Approved" | "Rejected" | null> {
+  const row = await database.prepare(
+    "SELECT status FROM exam_approval_requests WHERE exam_id = ? LIMIT 1",
+  ).bind(examId).first<{ status: "Pending" | "Approved" | "Rejected" }>();
+  return row?.status ?? null;
 }
 
 async function assertBatchIds(
@@ -351,7 +371,10 @@ async function listExams(context: Context<AppEnvironment>): Promise<Response> {
   let studentId: string | undefined;
 
   if (user.role === "admin") {
-    predicates.push("1 = 1");
+    predicates.push(`NOT EXISTS (
+      SELECT 1 FROM exam_approval_requests AS hidden
+      WHERE hidden.exam_id = e.id AND hidden.status IN ('Pending', 'Rejected')
+    )`);
   } else if (user.role === "teacher") {
     const scope = scopeForTeacher(user);
     predicates.push(scope.sql);
@@ -366,12 +389,17 @@ async function listExams(context: Context<AppEnvironment>): Promise<Response> {
       WHERE eb.exam_id = e.id AND s.id = ? AND s.status = 'Active'
     )`);
     predicates.push(`(
-      (e.status = 'Scheduled' AND e.scheduled_at <= ? AND (e.closes_at IS NULL OR e.closes_at > ?))
+      (e.status = 'Scheduled' AND (
+        (e.scheduled_at <= ? AND (e.closes_at IS NULL OR e.closes_at > ?))
+        OR (EXISTS (SELECT 1 FROM exam_approval_requests AS approved
+          WHERE approved.exam_id = e.id AND approved.status = 'Approved')
+          AND (e.closes_at IS NULL OR e.closes_at > ?))
+      ))
       OR EXISTS (SELECT 1 FROM exam_attempts AS seen
         WHERE seen.exam_id = e.id AND seen.student_id = ?)
     )`);
     const now = new Date().toISOString();
-    bindings.push(studentId, now, now, studentId);
+    bindings.push(studentId, now, now, now, studentId);
     includeQuestions = false;
   }
   if (query.search) {
@@ -428,12 +456,16 @@ async function readExam(context: Context<AppEnvironment>): Promise<Response> {
     predicate += ` AND (
       EXISTS (SELECT 1 FROM exam_batches AS eb INNER JOIN students AS s ON s.batch_id = eb.batch_id
         WHERE eb.exam_id = e.id AND s.id = ? AND s.status = 'Active')
-      AND ((e.status = 'Scheduled' AND e.scheduled_at <= ?
-        AND (e.closes_at IS NULL OR e.closes_at > ?))
+      AND ((e.status = 'Scheduled' AND (
+        (e.scheduled_at <= ? AND (e.closes_at IS NULL OR e.closes_at > ?))
+        OR (EXISTS (SELECT 1 FROM exam_approval_requests AS approved
+          WHERE approved.exam_id = e.id AND approved.status = 'Approved')
+          AND (e.closes_at IS NULL OR e.closes_at > ?))
+      ))
         OR EXISTS (SELECT 1 FROM exam_attempts AS a
           WHERE a.exam_id = e.id AND a.student_id = ?))
     )`;
-    bindings.push(studentId, now, now, studentId);
+    bindings.push(studentId, now, now, now, studentId);
   }
   const attemptJoin = studentId
     ? `LEFT JOIN exam_attempts AS a ON a.exam_id = e.id AND a.student_id = ?
@@ -452,6 +484,9 @@ async function saveExam(context: Context<AppEnvironment>, isCreate: boolean): Pr
   const input = await parseJsonBody(context, examInputSchema);
   const id = isCreate ? prefixedUlid("exm") : idValue.parse(context.req.param("id"));
   const existing = isCreate ? null : await assertExamManager(context.env.DB, user, id);
+  if (!isCreate && await getApprovalStatus(context.env.DB, id)) {
+    throw new ApiError("CONFLICT", "Papers received from Prime cannot be edited here");
+  }
   if (isCreate && (
     input.title === undefined || input.subject === undefined
     || input.scheduledAt === undefined || input.durationMinutes === undefined
@@ -549,6 +584,9 @@ async function replaceQuestions(context: Context<AppEnvironment>): Promise<Respo
   const user = authenticatedUser(context);
   const id = idValue.parse(context.req.param("id"));
   const exam = await assertExamManager(context.env.DB, user, id);
+  if (await getApprovalStatus(context.env.DB, id)) {
+    throw new ApiError("CONFLICT", "Papers received from Prime cannot be edited here");
+  }
   const { questions } = await parseJsonBody(context, questionListSchema);
   const hasAttempt = await context.env.DB.prepare(
     "SELECT id FROM exam_attempts WHERE exam_id = ? LIMIT 1",
@@ -585,6 +623,14 @@ async function changeExamStatus(context: Context<AppEnvironment>): Promise<Respo
   const id = idValue.parse(context.req.param("id"));
   await assertExamManager(context.env.DB, user, id);
   const { status } = await parseJsonBody(context, statusSchema);
+  const approvalStatus = await getApprovalStatus(context.env.DB, id);
+  if (
+    approvalStatus === "Pending" ||
+    approvalStatus === "Rejected" ||
+    (approvalStatus === "Approved" && status !== "Closed")
+  ) {
+    throw new ApiError("CONFLICT", "Prime paper decisions must use the approval workflow");
+  }
   if (status === "Scheduled") {
     const counts = await context.env.DB.prepare(
       `SELECT
@@ -609,12 +655,169 @@ async function changeExamStatus(context: Context<AppEnvironment>): Promise<Respo
   return context.json({ data: await loadExam(context.env.DB, id, true) });
 }
 
+async function listExamApprovals(context: Context<AppEnvironment>): Promise<Response> {
+  const user = authenticatedUser(context);
+  const trainerId = user.role === "teacher" ? user.trainerId : null;
+  const result = await context.env.DB.prepare(
+    `SELECT e.id, e.title, e.subject, e.scheduled_at AS scheduledAt,
+       e.duration_minutes AS durationMinutes,
+       COALESCE((SELECT json_group_array(json_object('id', b.id, 'name', b.name))
+         FROM exam_batches AS eb INNER JOIN batches AS b ON b.id = eb.batch_id
+         WHERE eb.exam_id = e.id), '[]') AS batchesJson,
+       COALESCE((SELECT json_group_array(json_object(
+         'id', q.id, 'text', q.text, 'options', json(q.options),
+         'correctIndex', q.correct_index
+       )) FROM exam_questions AS q WHERE q.exam_id = e.id ORDER BY q.position), '[]') AS questionsJson
+     FROM exam_approval_requests AS ar
+     INNER JOIN exams AS e ON e.id = ar.exam_id
+     WHERE ar.status = 'Pending' AND e.archived_at IS NULL
+       AND (? = 'admin' OR (
+         EXISTS (SELECT 1 FROM exam_batches AS eb
+           INNER JOIN batches AS b ON b.id = eb.batch_id
+           WHERE eb.exam_id = e.id AND b.trainer_id = ?)
+         AND NOT EXISTS (SELECT 1 FROM exam_batches AS eb
+           INNER JOIN batches AS b ON b.id = eb.batch_id
+           WHERE eb.exam_id = e.id AND (b.trainer_id IS NULL OR b.trainer_id != ?))
+       ))
+     ORDER BY ar.created_at ASC, e.id ASC
+     LIMIT 100`,
+  ).bind(user.role, trainerId ?? "", trainerId ?? "").all<{
+    id: string;
+    title: string;
+    subject: string;
+    scheduledAt: string;
+    durationMinutes: number;
+    batchesJson: string;
+    questionsJson: string;
+  }>();
+  if (!result.results) throw new Error("Exam approval query returned no result");
+  return context.json({
+    data: result.results.map((row) => ({
+      id: row.id,
+      title: row.title,
+      subject: row.subject,
+      scheduledAt: row.scheduledAt,
+      durationMinutes: row.durationMinutes,
+      batches: parseJson<Array<{ id: string; name: string }>>(row.batchesJson, "approval batches"),
+      questions: parseJson<Array<{
+        id: string; text: string; options: string[]; correctIndex: number;
+      }>>(row.questionsJson, "approval questions"),
+    })),
+  });
+}
+
+async function decideExamApproval(context: Context<AppEnvironment>): Promise<Response> {
+  const user = authenticatedUser(context);
+  const id = idValue.parse(context.req.param("id"));
+  const { status, note } = await parseJsonBody(context, approvalSchema);
+  const pending = await context.env.DB.prepare(
+    `SELECT e.id, e.status, e.archived_at AS archivedAt
+     FROM exams AS e INNER JOIN exam_approval_requests AS ar ON ar.exam_id = e.id
+     WHERE e.id = ? AND ar.status = 'Pending' LIMIT 1`,
+  ).bind(id).first<{ id: string; status: string; archivedAt: string | null }>();
+  if (!pending || pending.archivedAt || pending.status !== "Draft") {
+    throw new ApiError("NOT_FOUND", "Pending exam approval not found");
+  }
+  if (user.role === "teacher") {
+    const batchRows = await context.env.DB.prepare(
+      "SELECT batch_id AS batchId FROM exam_batches WHERE exam_id = ?",
+    ).bind(id).all<{ batchId: string }>();
+    if (!batchRows.results?.length) throw new ApiError("NOT_FOUND", "Pending exam approval not found");
+    await assertBatchIds(context.env.DB, user, batchRows.results.map((row) => row.batchId));
+  }
+  if (status === "Approved") {
+    const counts = await context.env.DB.prepare(
+      `SELECT
+        (SELECT COUNT(*) FROM exam_questions WHERE exam_id = ?) AS questions,
+        (SELECT COUNT(*) FROM exam_batches WHERE exam_id = ?) AS batches`,
+    ).bind(id, id).first<{ questions: number; batches: number }>();
+    if (!counts) throw new Error("Exam approval requirements query returned no result");
+    if (counts.questions < 1 || counts.batches < 1) {
+      throw new ApiError("CONFLICT", "An approved exam requires at least one question and one batch");
+    }
+  }
+
+  const at = new Date().toISOString();
+  const statements = [
+    context.env.DB.prepare(
+      `UPDATE exam_approval_requests
+       SET status = ?, decided_by = ?, decision_note = ?, updated_at = ?
+       WHERE exam_id = ? AND status = 'Pending'
+         AND EXISTS (SELECT 1 FROM exams
+           WHERE id = ? AND status = 'Draft' AND archived_at IS NULL)
+         AND (? = 'admin' OR (
+           EXISTS (SELECT 1 FROM exam_batches AS assigned
+             INNER JOIN batches AS assigned_batch ON assigned_batch.id = assigned.batch_id
+             WHERE assigned.exam_id = ? AND assigned_batch.trainer_id = ?)
+           AND NOT EXISTS (SELECT 1 FROM exam_batches AS unassigned
+             INNER JOIN batches AS unassigned_batch ON unassigned_batch.id = unassigned.batch_id
+             WHERE unassigned.exam_id = ? AND (
+               unassigned_batch.trainer_id IS NULL OR unassigned_batch.trainer_id != ?
+             ))
+         ))`,
+    ).bind(
+      status, user.id, note ?? null, at, id, id,
+      user.role, id, user.trainerId ?? "", id, user.trainerId ?? "",
+    ),
+    ...(status === "Approved"
+      ? [context.env.DB.prepare(
+        `UPDATE exams SET status = 'Scheduled', updated_at = ?
+         WHERE id = ? AND status = 'Draft' AND archived_at IS NULL
+           AND EXISTS (SELECT 1 FROM exam_approval_requests
+             WHERE exam_id = ? AND status = 'Approved' AND decided_by = ? AND updated_at = ?)`,
+      ).bind(at, id, id, user.id, at)]
+      : []),
+    context.env.DB.prepare(
+      `INSERT INTO audit_log
+       (id, actor_user_id, action, entity, entity_id, details, ip, at, created_at, updated_at)
+       SELECT ?, ?, ?, 'exam', ?, ?, ?, ?, ?, ?
+       WHERE EXISTS (
+         SELECT 1 FROM exam_approval_requests AS ar
+         INNER JOIN exams AS e ON e.id = ar.exam_id
+         WHERE ar.exam_id = ? AND ar.status = ? AND ar.decided_by = ? AND ar.updated_at = ?
+           AND ((ar.status = 'Approved' AND e.status = 'Scheduled')
+             OR (ar.status = 'Rejected' AND e.status = 'Draft'))
+       )`,
+    ).bind(
+      prefixedUlid("aud"),
+      user.id,
+      status === "Approved" ? "exam_approved" : "exam_rejected",
+      id,
+      JSON.stringify({ status }),
+      context.req.header("cf-connecting-ip") ?? null,
+      at,
+      at,
+      at,
+      id,
+      status,
+      user.id,
+      at,
+    ),
+  ];
+  const results = await context.env.DB.batch(statements);
+  if (results[0]?.meta.changes !== 1) {
+    throw new ApiError("CONFLICT", "This exam approval was already decided");
+  }
+  const examResultIndex = status === "Approved" ? 1 : -1;
+  if (examResultIndex >= 0 && results[examResultIndex]?.meta.changes !== 1) {
+    throw new Error("Approved exam could not be scheduled");
+  }
+  const auditResultIndex = status === "Approved" ? 2 : 1;
+  if (results[auditResultIndex]?.meta.changes !== 1) {
+    throw new Error("Exam approval audit could not be recorded");
+  }
+  return context.json({ data: { id, status } });
+}
+
 async function archiveExam(context: Context<AppEnvironment>): Promise<Response> {
   const user = authenticatedUser(context);
   if (user.role !== "admin") throw new ApiError("NOT_FOUND", "Exam not found");
   const id = idValue.parse(context.req.param("id"));
   const exam = await getExamBase(context.env.DB, id);
   if (!exam || exam.archived_at) throw new ApiError("NOT_FOUND", "Exam not found");
+  if (await getApprovalStatus(context.env.DB, id)) {
+    throw new ApiError("CONFLICT", "Papers received from Prime cannot be archived here");
+  }
   const at = new Date().toISOString();
   await context.env.DB.batch([
     context.env.DB.prepare("UPDATE exams SET archived_at = ?, updated_at = ? WHERE id = ?")
@@ -993,11 +1196,9 @@ async function parseJsonBody<T extends z.ZodType>(
 
 export function registerExamRoutes(app: Hono<AppEnvironment>): void {
   app.get("/api/v1/exams", requireAuth, listExams);
-  app.post("/api/v1/exams", requireAuth, async (context) => {
-    const user = authenticatedUser(context);
-    if (!["admin", "teacher"].includes(user.role)) throw new ApiError("NOT_FOUND", "Exam not found");
-    return saveExam(context, true);
-  });
+  app.post("/api/v1/exams", requireRole("admin"), (context) => saveExam(context, true));
+  app.get("/api/v1/exams/approval-queue", requireRole("admin", "teacher"), listExamApprovals);
+  app.post("/api/v1/exams/:id/approval", requireRole("admin", "teacher"), decideExamApproval);
   app.get("/api/v1/exams/:id/attempts", requireAuth, examAttempts);
   app.put("/api/v1/exams/:id/questions", requireAuth, async (context) => {
     const user = authenticatedUser(context);

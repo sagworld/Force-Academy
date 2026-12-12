@@ -1,17 +1,37 @@
 import { useState } from "react";
-import { ArrowRight, Shield } from "lucide-react";
+import { ArrowRight, ExternalLink, Instagram, Shield } from "lucide-react";
 import { translate } from "../../../shared/i18n/index.js";
 import Avatar from "../../../shared/components/ui/Avatar.jsx";
 import LanguageSelect from "../../../shared/components/ui/LanguageSelect.jsx";
 
+function parseInstagram(value) {
+  const trimmed = String(value || "").trim();
+  if (!trimmed) return null;
+  const normalized = trimmed
+    .replace(/^https?:\/\/(?:www\.)?instagram\.com\//i, "")
+    .replace(/^instagram\.com\//i, "")
+    .split(/[?#]/)[0]
+    .replace(/\/+$/, "")
+    .replace(/^@+/, "");
+  const isValidHandle = /^[A-Za-z0-9._]{1,64}$/.test(normalized);
+  return {
+    label: normalized ? `@${normalized}` : trimmed,
+    href: isValidHandle ? `https://www.instagram.com/${normalized}/` : null,
+  };
+}
+
 export function Login({
   onLogin,
+  portalMode,
+  onPortalChange,
   locale,
   setLocale,
   academyName,
   academySubtitle,
+  academyInstagram,
   academyLogo,
 }) {
+  const instagram = parseInstagram(academyInstagram);
   const t = (value) => translate(locale, value);
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -57,7 +77,11 @@ export function Login({
       </div>
       <div className="login-foot">
         <span>{t("EST. 2012")}</span>
-        <span>{t("MAHARASHTRA, INDIA")}</span>
+        {instagram
+          ? (instagram.href
+            ? <a className="login-foot-instagram" href={instagram.href} target="_blank" rel="noopener noreferrer"><Instagram size={12} /> {instagram.label}</a>
+            : <span className="login-foot-instagram"><Instagram size={12} /> {instagram.label}</span>)
+          : <span>{t("MAHARASHTRA, INDIA")}</span>}
         <span>© {academyName}</span>
       </div>
     </div>
@@ -71,6 +95,24 @@ export function Login({
         <div className="form-eyebrow">{t("WELCOME BACK")}</div>
         <h2>{t("Sign in to your portal")}</h2>
         <p className="login-subtitle">{t("Enter your account credentials.")}</p>
+        <div className="login-portal-switch" role="group" aria-label={t("Choose portal")}>
+          <button
+            type="button"
+            className={portalMode === "academy" ? "active" : ""}
+            aria-pressed={portalMode === "academy"}
+            onClick={() => onPortalChange("academy")}
+          >
+            {t("Academy")}
+          </button>
+          <button
+            type="button"
+            className={portalMode === "prime" ? "active" : ""}
+            aria-pressed={portalMode === "prime"}
+            onClick={() => onPortalChange("prime")}
+          >
+            {t("Prime Solutions")}
+          </button>
+        </div>
         <label className="field-label">
           {t("Username, email or PRN")}
           <input
@@ -99,6 +141,22 @@ export function Login({
           {t(loading ? "Loading..." : "Sign in")} <ArrowRight size={16} />
         </button>
       </form>
+      {instagram && (instagram.href
+        ? <a className="login-instagram-banner" href={instagram.href} target="_blank" rel="noopener noreferrer">
+          <span className="login-instagram-badge"><Instagram size={16} /></span>
+          <span className="login-instagram-copy">
+            <small>{t("Follow on Instagram")}</small>
+            <b>{instagram.label}</b>
+          </span>
+          <ExternalLink size={14} className="login-instagram-arrow" />
+        </a>
+        : <div className="login-instagram-banner">
+          <span className="login-instagram-badge"><Instagram size={16} /></span>
+          <span className="login-instagram-copy">
+            <small>{t("Follow on Instagram")}</small>
+            <b>{instagram.label}</b>
+          </span>
+        </div>)}
     </div>
   </main>;
 }

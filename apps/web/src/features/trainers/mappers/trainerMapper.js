@@ -13,7 +13,7 @@ export const trainerMapper = {
   },
   toApi(record) {
     const payload = pick(record, [
-      "name", "email", "phone", "specialization", "roleTitle", "status", "color", "loginId",
+      "name", "email", "phone", "specialization", "roleTitle", "status", "color", "loginId", "batchIds",
     ]);
     if (payload.roleTitle === undefined && record.role !== undefined) payload.roleTitle = record.role;
     if (payload.color === undefined) payload.color = "sage";

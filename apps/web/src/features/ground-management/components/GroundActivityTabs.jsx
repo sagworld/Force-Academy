@@ -4,49 +4,87 @@ import { Plus, X } from "lucide-react";
 
 import { translate } from "../../../shared/i18n/index.js";
 import { newGroundRowId } from "../../../shared/utils/index.js";
+import {
+  combineDistanceCentimeters,
+  combineTimeSeconds,
+  splitDistanceCentimeters,
+  splitTimeSeconds,
+} from "../utils/activityUnits.js";
 
-
-
-
-export function GroundActivityTabs({ form, analysis, updateActivityRow, removeActivityRow, addActivityRow, locale }) {
+export function GroundActivityTabs({ form, analysis, initialTab = "1600", updateActivityRow, removeActivityRow, addActivityRow, locale }) {
   const t = (value) => translate(locale, value);
-  const [activeTab, setActiveTab] = useState("100");
-  const tabs = [["100", "100 m"], ["1600", "1600 m"], ["shotPut", "Shot put"], ["other", "Other"]];
+  const [activeTab, setActiveTab] = useState(initialTab);
+  const tabs = [
+    ["1600", "1600 m"],
+    ["100", "100 m"],
+    ["shotPut", "Shot put"],
+    ["5000", "5 km"],
+    ["10000", "Long run"],
+    ["other", "Other"],
+  ];
+  const isRunningTab = ["100", "5000", "10000", "1600"].includes(activeTab);
   const distance = Number(activeTab);
-  const runs = activeTab === "100" || activeTab === "1600"
+  const runs = isRunningTab
     ? form.runs.filter((run) => Number(run.distanceMeters) === distance)
     : [];
-  const formatMetric = (value, unit) => Number.isFinite(value) ? `${Number.isInteger(value) ? value : value.toFixed(1)} ${unit}` : "—";
+  const formatDuration = (value) => {
+    if (!Number.isFinite(value) || value < 0) return "—";
+    const parts = splitTimeSeconds(value);
+    return `${parts.minutes} ${t("min")} ${parts.seconds.padStart(2, "0")} ${t("sec")}`;
+  };
+  const formatDistance = (value) => {
+    if (!Number.isFinite(value) || value < 0) return "—";
+    const parts = splitDistanceCentimeters(value);
+    return `${parts.metres} m ${parts.centimetres} cm`;
+  };
   const runAnalysis = analysis?.runs?.find((run) => run.distanceMeters === distance);
   const shotPutAnalysis = analysis?.shotPut;
+  const recordedThrows = form.shotPutThrows
+    .filter((attempt) => attempt.distanceMeters !== "" && Number(attempt.distanceMeters) > 0)
+    .length;
   const addRun = () => addActivityRow("runs", {
     id: newGroundRowId("run"),
     distanceMeters: String(distance),
     timeSeconds: "",
   });
+  const updateTimePart = (run, part, value) => {
+    const parts = { ...splitTimeSeconds(run.timeSeconds), [part]: value };
+    updateActivityRow("runs", run.id, "timeSeconds", combineTimeSeconds(parts.minutes, parts.seconds));
+  };
+  const updateDistancePart = (attempt, part, value) => {
+    const parts = { ...splitDistanceCentimeters(attempt.distanceMeters), [part]: value };
+    updateActivityRow("shotPutThrows", attempt.id, "distanceMeters", combineDistanceCentimeters(parts.metres, parts.centimetres));
+  };
 
   return <section className="ground-activity-section ground-tabs-section">
     <div className="ground-activity-tabs" role="tablist" aria-label={t("Training activities")}>
       {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={activeTab === id} className={activeTab === id ? "active" : ""} onClick={() => setActiveTab(id)}>{t(label)}</button>)}
     </div>
-    {(activeTab === "100" || activeTab === "1600") && <>
-      <div className="ground-tab-heading"><div><h3>{t(activeTab === "100" ? "100 m" : "1600 m")}</h3><p>{t("Enter each attempt time in seconds.")}</p></div><button className="button button-outline" type="button" disabled={form.runs.length >= 20} onClick={addRun}><Plus size={14} />{t("Add attempt")}</button></div>
-      <div className="ground-best-worst"><span>{t("Best")}: <b>{formatMetric(runAnalysis?.best ?? NaN, "s")}</b></span><span>{t("Worst")}: <b>{formatMetric(runAnalysis?.worst ?? NaN, "s")}</b></span></div>
-      <div className="ground-repeater-labels ground-run-tab-labels"><span>{t("Time taken (seconds)")}</span><span /></div>
-      <div className="ground-repeater-list">{runs.map((run) => <div className="ground-repeater-row ground-run-tab-row" key={run.id}>
-        <input aria-label={t("Time taken (seconds)")} type="number" min="0.1" max="36000" step="0.1" value={run.timeSeconds} onChange={(event) => updateActivityRow("runs", run.id, "timeSeconds", event.target.value)} placeholder="e.g. 18.5" />
-        <button className="ground-remove-button" type="button" onClick={() => removeActivityRow("runs", run.id)} aria-label={t("Remove activity")}><X size={15} /></button>
-      </div>)}</div>
+    {isRunningTab && <>
+      <div className="ground-tab-heading"><div><h3>{t(tabs.find(([id]) => id === activeTab)?.[1] || activeTab)}</h3><p>{t("Enter each attempt time in minutes and seconds.")}</p></div><button className="button button-outline" type="button" disabled={form.runs.length >= 20} onClick={addRun}><Plus size={14} />{t("Add attempt")}</button></div>
+      <div className="ground-best-worst"><span>{t("Best")}: <b>{formatDuration(runAnalysis?.best ?? NaN)}</b></span><span>{t("Worst")}: <b>{formatDuration(runAnalysis?.worst ?? NaN)}</b></span></div>
+      <div className="ground-repeater-labels ground-run-tab-labels"><span>{t("min")}</span><span>{t("sec")}</span><span /></div>
+      <div className="ground-repeater-list">{runs.map((run) => {
+        const parts = splitTimeSeconds(run.timeSeconds);
+        return <div className="ground-repeater-row ground-run-tab-row" key={run.id}>
+          <input aria-label={t("Minutes")} type="number" min="0" max="600" step="1" value={parts.minutes} onChange={(event) => updateTimePart(run, "minutes", event.target.value)} placeholder="0" />
+          <input aria-label={t("Seconds")} type="number" min="0" max="59.99" step="0.01" value={parts.seconds} onChange={(event) => updateTimePart(run, "seconds", event.target.value)} placeholder="0" />
+          <button className="ground-remove-button" type="button" onClick={() => removeActivityRow("runs", run.id)} aria-label={t("Remove activity")}><X size={15} /></button>
+        </div>;
+      })}</div>
     </>}
     {activeTab === "shotPut" && <>
-      <div className="ground-tab-heading"><div><h3>{t("Shot put")}</h3><p>{t("Enter the distance for each throw in metres.")}</p></div><button className="button button-outline" type="button" disabled={form.shotPutThrows.length >= 20} onClick={() => addActivityRow("shotPutThrows", { id: newGroundRowId("throw"), distanceMeters: "" })}><Plus size={14} />{t("Add attempt")}</button></div>
-      <div className="ground-best-worst"><span>{t("Best")}: <b>{formatMetric(shotPutAnalysis?.best ?? NaN, "m")}</b></span><span>{t("Worst")}: <b>{formatMetric(shotPutAnalysis?.worst ?? NaN, "m")}</b></span></div>
-      <div className="ground-repeater-labels ground-throw-labels"><span>{t("Throw distance (metres)")}</span><span>{t("Throws recorded")}: {form.shotPutThrows.length}</span><span /></div>
-      <div className="ground-repeater-list">{form.shotPutThrows.map((attempt) => <div className="ground-repeater-row ground-throw-row" key={attempt.id}>
-        <input aria-label={t("Throw distance (metres)")} type="number" min="0.1" max="100" step="0.1" value={attempt.distanceMeters} onChange={(event) => updateActivityRow("shotPutThrows", attempt.id, "distanceMeters", event.target.value)} placeholder="e.g. 6.2" />
-        <span className="ground-row-unit">m</span>
-        <button className="ground-remove-button" type="button" onClick={() => removeActivityRow("shotPutThrows", attempt.id)} aria-label={t("Remove activity")}><X size={15} /></button>
-      </div>)}</div>
+      <div className="ground-tab-heading"><div><h3>{t("Shot put")}</h3><p>{t("Enter the distance for each throw in metres and centimetres.")} · {t("Throws recorded")}: {recordedThrows}</p></div><button className="button button-outline" type="button" disabled={form.shotPutThrows.length >= 20} onClick={() => addActivityRow("shotPutThrows", { id: newGroundRowId("throw"), distanceMeters: "" })}><Plus size={14} />{t("Add attempt")}</button></div>
+      <div className="ground-best-worst"><span>{t("Best")}: <b>{formatDistance(shotPutAnalysis?.best ?? NaN)}</b></span><span>{t("Worst")}: <b>{formatDistance(shotPutAnalysis?.worst ?? NaN)}</b></span></div>
+      <div className="ground-repeater-labels ground-throw-labels"><span>{t("Metres")}</span><span>{t("Centimetres")}</span><span /></div>
+      <div className="ground-repeater-list">{form.shotPutThrows.map((attempt) => {
+        const parts = splitDistanceCentimeters(attempt.distanceMeters);
+        return <div className="ground-repeater-row ground-throw-row" key={attempt.id}>
+          <input aria-label={t("Metres")} type="number" min="0" max="100" step="1" value={parts.metres} onChange={(event) => updateDistancePart(attempt, "metres", event.target.value)} placeholder="0" />
+          <input aria-label={t("Centimetres")} type="number" min="0" max="99" step="1" value={parts.centimetres} onChange={(event) => updateDistancePart(attempt, "centimetres", event.target.value)} placeholder="0" />
+          <button className="ground-remove-button" type="button" onClick={() => removeActivityRow("shotPutThrows", attempt.id)} aria-label={t("Remove activity")}><X size={15} /></button>
+        </div>;
+      })}</div>
     </>}
     {activeTab === "other" && <>
       <div className="ground-tab-heading"><div><h3>{t("Other activities")}</h3><p>{t("Add an activity to describe other training such as push-ups or drills.")}</p></div><button className="button button-outline" type="button" disabled={form.otherActivities.length >= 10} onClick={() => addActivityRow("otherActivities", { id: newGroundRowId("activity"), name: "", details: "" })}><Plus size={14} />{t("Add activity")}</button></div>

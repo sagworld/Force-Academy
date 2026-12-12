@@ -70,6 +70,8 @@ function createBodies() {
       courseId: fixture.courseId,
       trainerId: fixture.trainerId,
       scheduleText: "Monday and Wednesday",
+      startTime: "15:00",
+      endTime: "16:00",
     },
     students: {
       name: `Student ${suffix}`,
@@ -214,11 +216,11 @@ describe("B2a master-data APIs", () => {
     }
   });
 
-  it("uses strict payloads and restricts create and update to admins", async () => {
+  it("uses strict payloads and allows teachers to create only assigned-batch notices", async () => {
     const fixtures = getFixtures();
     const bodies = createBodies();
     for (const resource of [
-      "courses", "trainers", "batches", "students", "notices", "facilities", "timetable",
+      "courses", "trainers", "batches", "students", "facilities", "timetable",
     ] as const) {
       await expectRoleMatrix(getFixtures().actors, {
         unauthenticated: 401,
@@ -232,6 +234,86 @@ describe("B2a master-data APIs", () => {
         }),
       );
     }
+
+    const teacherNotice = {
+      ...bodies.notices,
+      audienceType: "batch",
+      batchId: fixtures.batchId,
+    };
+    const createdTeacherNotice = await apiRequest("/api/v1/notices", actorFor("teacher"), {
+      method: "POST",
+      body: teacherNotice,
+    });
+    expect(createdTeacherNotice.status).toBe(201);
+    const teacherNoticeRecord = await responseData(createdTeacherNotice);
+    expect((await apiRequest(
+      `/api/v1/notices/${String(teacherNoticeRecord.id)}`,
+      actorFor("teacher"),
+    )).status).toBe(200);
+    expect(teacherNoticeRecord).toMatchObject({
+      audienceType: "batch",
+      batchId: fixtures.batchId,
+      status: "Published",
+    });
+
+    expect((await apiRequest("/api/v1/notices", actorFor("teacher"), {
+      method: "POST",
+      body: { ...bodies.notices, audienceType: "all" },
+    })).status).toBe(403);
+    expect((await apiRequest("/api/v1/notices", actorFor("teacher"), {
+      method: "POST",
+      body: { ...teacherNotice, status: "Draft" },
+    })).status).toBe(403);
+    expect((await apiRequest("/api/v1/notices", actorFor("student"), {
+      method: "POST",
+      body: teacherNotice,
+    })).status).toBe(403);
+
+    const otherTrainer = await apiRequest("/api/v1/trainers", actorFor("admin"), {
+      method: "POST",
+      body: createBodies().trainers,
+    });
+    const otherTrainerId = String((await responseData(otherTrainer)).id);
+    const otherBatch = await apiRequest("/api/v1/batches", actorFor("admin"), {
+      method: "POST",
+      body: {
+        ...bodies.batches,
+        name: `Other trainer batch ${crypto.randomUUID()}`,
+        trainerId: otherTrainerId,
+      },
+    });
+    const otherBatchId = String((await responseData(otherBatch)).id);
+    expect((await apiRequest("/api/v1/notices", actorFor("teacher"), {
+      method: "POST",
+      body: { ...teacherNotice, batchId: otherBatchId },
+    })).status).toBe(403);
+
+    const teacherNoticeId = String(teacherNoticeRecord.id);
+    expect((await apiRequest(`/api/v1/notices/${teacherNoticeId}`, actorFor("teacher"), {
+      method: "PUT",
+      body: { description: "Teacher edit attempt" },
+    })).status).toBe(403);
+    expect((await apiRequest(`/api/v1/notices/${teacherNoticeId}`, actorFor("teacher"), {
+      method: "DELETE",
+    })).status).toBe(403);
+
+    const batch = await apiRequest("/api/v1/batches", actorFor("admin"), {
+      method: "POST",
+      body: { ...bodies.batches, name: `Timed batch ${crypto.randomUUID()}` },
+    });
+    expect(batch.status).toBe(201);
+    expect(await responseData(batch)).toMatchObject({ startTime: "15:00", endTime: "16:00" });
+
+    const invalidBatchTime = await apiRequest("/api/v1/batches", actorFor("admin"), {
+      method: "POST",
+      body: {
+        ...bodies.batches,
+        name: `Invalid timed batch ${crypto.randomUUID()}`,
+        startTime: "16:00",
+        endTime: "15:00",
+      },
+    });
+    expect(invalidBatchTime.status).toBe(400);
 
     const invalid = await apiRequest("/api/v1/courses", actorFor("admin"), {
       method: "POST",
@@ -316,6 +398,70 @@ describe("B2a master-data APIs", () => {
     expect(await me.json()).toMatchObject({
       data: { role: "student", mustChangePassword: true },
     });
+  });
+
+  it("assigns multiple batches to a trainer and synchronizes assignments on update", async () => {
+    const admin = actorFor("admin");
+    const bodies = createBodies();
+    const firstBatchResponse = await apiRequest("/api/v1/batches", admin, {
+      method: "POST",
+      body: {
+        ...bodies.batches,
+        name: `Trainer assignment first ${crypto.randomUUID()}`,
+        trainerId: null,
+      },
+    });
+    const secondBatchResponse = await apiRequest("/api/v1/batches", admin, {
+      method: "POST",
+      body: {
+        ...bodies.batches,
+        name: `Trainer assignment second ${crypto.randomUUID()}`,
+        trainerId: null,
+      },
+    });
+    expect(firstBatchResponse.status).toBe(201);
+    expect(secondBatchResponse.status).toBe(201);
+    const firstBatchId = String((await responseData(firstBatchResponse)).id);
+    const secondBatchId = String((await responseData(secondBatchResponse)).id);
+
+    const created = await apiRequest("/api/v1/trainers", admin, {
+      method: "POST",
+      body: { ...createBodies().trainers, batchIds: [firstBatchId, secondBatchId] },
+    });
+    expect(created.status).toBe(201);
+    const trainerId = String((await responseData(created)).id);
+    const assigned = await database.prepare(
+      "SELECT id, trainer_id FROM batches WHERE id IN (?, ?)",
+    ).bind(firstBatchId, secondBatchId).all<{ id: string; trainer_id: string | null }>();
+    expect(Object.fromEntries(assigned.results?.map((row) => [row.id, row.trainer_id]) ?? []))
+      .toEqual({ [firstBatchId]: trainerId, [secondBatchId]: trainerId });
+
+    const conflict = await apiRequest("/api/v1/trainers", admin, {
+      method: "POST",
+      body: { ...createBodies().trainers, batchIds: [firstBatchId] },
+    });
+    expect(conflict.status).toBe(409);
+
+    const updated = await apiRequest(`/api/v1/trainers/${trainerId}`, admin, {
+      method: "PUT",
+      body: { batchIds: [secondBatchId] },
+    });
+    expect(updated.status).toBe(200);
+    const afterUpdate = await database.prepare(
+      "SELECT id, trainer_id FROM batches WHERE id IN (?, ?)",
+    ).bind(firstBatchId, secondBatchId).all<{ id: string; trainer_id: string | null }>();
+    expect(Object.fromEntries(afterUpdate.results?.map((row) => [row.id, row.trainer_id]) ?? []))
+      .toEqual({ [firstBatchId]: null, [secondBatchId]: trainerId });
+
+    const cleared = await apiRequest(`/api/v1/trainers/${trainerId}`, admin, {
+      method: "PUT",
+      body: { batchIds: [] },
+    });
+    expect(cleared.status).toBe(200);
+    const afterClear = await database.prepare(
+      "SELECT trainer_id FROM batches WHERE id = ?",
+    ).bind(secondBatchId).first<{ trainer_id: string | null }>();
+    expect(afterClear?.trainer_id).toBeNull();
   });
 
   it("creates trainer accounts, enforces unique login IDs, and limits reset to admins", async () => {

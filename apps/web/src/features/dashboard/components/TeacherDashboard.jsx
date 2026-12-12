@@ -28,7 +28,7 @@ export function TeacherDashboard({ user, data, onNavigate, locale }) {
       <MetricCard title={t("Today's classes")} value={todaySchedule.length} change={t(todayName)} caption={t("Timetable")} icon={CalendarClock} tint="violet" />
       <MetricCard title={t("Absences to review")} value={recentAbsences.length} change={t("Attendance")} caption={t("Recent records")} icon={ClipboardCheck} tint="amber" />
     </div>
-    <div className="student-dashboard-grid">
+    <div className="dashboard-main-grid">
       <section className="panel student-dashboard-panel">
         <div className="panel-heading"><div><h2>{t("Today's timetable")}</h2><p>{t(todayName)} · {t("Your assigned batches")}</p></div><button className="text-button" onClick={() => onNavigate("Timetable")}>{t("View all")} <ArrowRight size={14} /></button></div>
         <div className="student-record-list">
