@@ -5,7 +5,7 @@ function apiUrl(path, portalMode = getPortalMode()) {
   const versionedPath = normalizedPath.startsWith("api/v1/")
     ? normalizedPath
     : `api/v1/${normalizedPath}`;
-  return `${portalMode === "prime" ? "/prime-api" : ""}/${versionedPath}`;
+  return `${import.meta.env.DEV && portalMode === "prime" ? "/prime-api" : ""}/${versionedPath}`;
 }
 
 function dispatchClientEvent(name, detail) {

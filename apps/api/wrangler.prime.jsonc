@@ -1,0 +1,34 @@
+{
+  "name": "veer-prime-prod",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-03",
+  "observability": {
+    "enabled": true
+  },
+  "routes": [
+    {
+      "pattern": "primecentralacademy.primesolutions.app",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "APP_ENV": "production",
+    "APP_MODE": "prime",
+    "APP_ORIGIN": "https://primecentralacademy.primesolutions.app",
+    "TIMEZONE": "Asia/Kolkata"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "veer-prime-db-prod",
+      "database_id": "91363da6-9c30-41a5-a11e-31675488056b",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/prime-api/*"]
+  }
+}

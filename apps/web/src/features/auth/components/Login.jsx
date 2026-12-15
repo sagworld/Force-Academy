@@ -24,6 +24,7 @@ export function Login({
   onLogin,
   portalMode,
   onPortalChange,
+  showPortalSwitch = false,
   locale,
   setLocale,
   academyName,
@@ -95,7 +96,7 @@ export function Login({
         <div className="form-eyebrow">{t("WELCOME BACK")}</div>
         <h2>{t("Sign in to your portal")}</h2>
         <p className="login-subtitle">{t("Enter your account credentials.")}</p>
-        <div className="login-portal-switch" role="group" aria-label={t("Choose portal")}>
+        {showPortalSwitch && <div className="login-portal-switch" role="group" aria-label={t("Choose portal")}>
           <button
             type="button"
             className={portalMode === "academy" ? "active" : ""}
@@ -112,7 +113,7 @@ export function Login({
           >
             {t("Prime Solutions")}
           </button>
-        </div>
+        </div>}
         <label className="field-label">
           {t("Username, email or PRN")}
           <input

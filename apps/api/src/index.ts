@@ -259,6 +259,13 @@ const testApp = createApp(true);
 const worker: ExportedHandler<WorkerBindings> = {
   fetch(request, env, executionContext) {
     const app = env.TEST_ROUTES === "true" ? testApp : apiApp;
+    if (env.APP_MODE === "prime") {
+      const url = new URL(request.url);
+      if (url.pathname === "/prime-api" || url.pathname.startsWith("/prime-api/")) {
+        url.pathname = url.pathname.slice("/prime-api".length) || "/";
+        return app.fetch(new Request(url.toString(), request), env, executionContext);
+      }
+    }
     return app.fetch(request, env, executionContext);
   },
   scheduled(_controller, env, executionContext) {

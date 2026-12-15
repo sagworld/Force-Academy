@@ -60,6 +60,7 @@ export default function LoginPage() {
     onLogin={handleLogin}
     portalMode={portalMode}
     onPortalChange={handlePortalChange}
+    showPortalSwitch={import.meta.env.DEV}
     locale={locale}
     setLocale={setLocale}
     academyName={academyName}
